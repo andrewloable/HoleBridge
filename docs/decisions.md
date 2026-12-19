@@ -73,7 +73,9 @@ most one CPU core.
 loopback listeners: the worklet carries session messages, and Dart multiplexes and owns the
 sockets.
 
-## D6. Three routes: LAN, direct, relay — Decided
+## D6. Three routes: LAN, direct, relay — Decided, refined 2026-10-10
+
+**Refined 2026-10-10:** HyperDHT does not retry through the relay by itself. The engine offers the relay when its own NAT randomizes, and after a failed punch it dials once more with the relay forced (lib/connect.js). The three routes and the choice between them stand as decided.
 
 - **LAN**, found by a signed unicast UDP probe, then Noise over TCP. Same-network peers often cannot
   reach each other through the DHT (router hairpinning), and that is HoleBridge's most common case.
@@ -82,7 +84,7 @@ sockets.
   HyperDHT does not even attempt a punch.
 
 Every route carries the same authenticated session and protocol. The app prefers LAN, then
-HyperDHT, which falls back to the relay by itself. It re-evaluates on network changes.
+HyperDHT, and the engine falls back to the relay when a punch fails (HyperDHT does not retry by itself). It re-evaluates on network changes.
 [architecture.md](architecture.md#routes).
 
 Turned down: broadcast or mDNS discovery (dropped by many Android Wi-Fi drivers without a
@@ -176,7 +178,7 @@ On Android and iOS, VPN mode (D37) keeps the services reachable while the app is
 still opens only when a service is used.
 [architecture.md](architecture.md#sessions-and-reconnects) has the per-platform table.
 
-## D18. The in-app browser is the default for web services — Decided
+## D18. The in-app browser is the default for web services — Decided, WebView chosen in D40
 
 It keeps storage separate per service, pins self-signed certificates on first use, and maps links to
 the service's own origins. Each platform falls back by M1 spike result:
@@ -198,7 +200,9 @@ Explicit `--kind`, or detection by the Go host with stated timeouts, where an in
 never downgrades a known web kind. Detected kinds persist across restarts.
 [architecture.md](architecture.md#service-kinds).
 
-## D21. QR code and https link, key after the `#` — Decided
+## D21. QR code and https link, key after the `#` — Decided, refined 2026-10-10
+
+**Refined 2026-10-10:** `holebridge host` and `holebridge share` print the key block (the `Key:` line, the QR code and the link) only when stdout is a terminal. When stdout is a file, a pipe, the journal or docker logs, they print their other banner lines and one line that says how to show the key. `holebridge key` always prints it. Why: the link carries the application key (D35), and services send stdout to a log ([security.md](security.md#rules-for-implementers)). See [cli.md](cli.md#hosting), the Hosting section. The terminal check is the standard library's character-device check, so `/dev/null` counts as a terminal and keeps nothing.
 
 `holebridge host`, `holebridge key` and `holebridge share` print the key, a terminal QR code and
 `https://holebridge.app/k#KEY.APPKEY`, which carries both halves of the key (D35). The fragment
@@ -503,6 +507,102 @@ Turned down:
 - an 18-symbol default before the freeze: every key typed on a TV remote would get twice as long,
   for a risk that exists only after the application key has leaked.
 
+## D39. The host tells the app a session came through the relay, with a handshake flag bit — Decided
+
+Decided 2026-10-10 by the owner. It settles how the app learns the route of a session that came up on
+the DHT, which D6 left open: the engine labelled every DHT session "direct", because HyperDHT does not
+say on a connection whether a relay carried it. The route badge then read Direct on a relayed session,
+and the relay item of the [real-network checklist](real-network-checklist.md) could not show Relay.
+- **The host says so.** The host sets handshake flag bit 6 (value 64) when the connection it accepted
+  was claimed through a relay pairing (pears-go `AcceptedConn.Relayed`). It knows this before it sends
+  its handshake.
+- **The engine reads the bit.** A session the engine opened over the DHT has the route `relay` when
+  the host's handshake carries bit 6, and `direct` when it does not. On the LAN route the engine
+  ignores the bit: a LAN stream is never relayed, and the host never sets it there. The route
+  badge, the route events and `holebridge status` then agree.
+- **Negotiated per session, like the discovery port (bit 5).** The app sets bit 6 to say it reads the
+  route, and the host sets it only in the handshake it sends to an app that set it. The bit adds no
+  bytes to any field, so an older peer that does not know it would read the handshake all the same.
+  The rule is kept so that a handshake sent to an app that does not ask stays byte-identical to what
+  it was, and one rule covers every bit the host sets on request.
+- **A host older than the bit never sets it,** so a relayed session to such a host still reads Direct.
+  `holebridge status` on the host shows the route the host knows.
+- **What it adds and changes:** one flag bit ([architecture.md](architecture.md#encoding)). Message
+  indexes and key derivation are frozen, and this adds to them and changes neither. Go, JS and the
+  shared vectors in `spec/vectors/frames.json` change in the same commit (the protocol exists twice).
+- **What the app learns:** only that a relay carried this session. It never learns the relay's
+  address or key from this.
+
+Why: only the host knows whether a relay carried the stream, so asking it is accurate and needs no
+guess in the app. It costs one flag bit and no new field.
+
+Turned down:
+- **The engine infers it,** for example from the remote address of the UDX stream: it needs the
+  relay's address, which the engine does not hold, and it would be a guess;
+- **keeping the label,** with the docs saying a relayed session shows as Direct and the checklist
+  reading the route from `holebridge status` on the host: the cheapest, but the badge would be wrong
+  for exactly the users who set up a relay;
+- **changing HyperDHT to report it** on the connection: upstream libraries stay unchanged (D34).
+
+## D40. The in-app browser uses the webview_flutter packages and two small HoleBridge shims — Decided
+
+Decided 2026-10-10 by the owner, after a comparison of the Flutter team's webview_flutter packages and
+flutter_inappwebview against what the browser screen needs. It settles which WebView implementation sits
+behind the browser screen and its per-service storage on each platform, which D18 left to the M1 spike
+result. The device spike (WebView per platform) stays open as validation, and its result can change the
+constants below, not the choice of plugin.
+- **Android, iOS and macOS use webview_flutter.** Exact pins (D12): webview_flutter 4.14.1,
+  webview_flutter_android 4.14.1, webview_flutter_wkwebview 3.26.1 and
+  webview_flutter_platform_interface 2.15.1, all BSD-3-Clause. webview_flutter_wkwebview moves to 3.26.2
+  on or after 2026-10-13, when that release is 14 days old. It fixes a crash when an authentication
+  challenge reply cannot be resolved, which is the trust-on-first-use path.
+- **Android: a small Kotlin shim in the app, with no fork.** It calls androidx.webkit's
+  `WebViewCompat.setProfile`, so each service has its own cookies and storage, and only where the
+  system WebView reports multi-profile support; elsewhere the browser uses the shared store with the
+  login warning (D18). It also dispatches the tap that the TV cursor (D24) needs, which the plugin has
+  no call for. androidx.webkit 1.15.0 becomes an explicit dependency of the app.
+- **iOS and macOS: a shared store first, separate storage next.** The in-app browser ships on both with
+  one shared store and the login warning (D18's fallback). On iOS that already keeps the tunnel alive,
+  where the system browser would take the app to the background and suspend it. Separate storage then
+  follows from a small patch to a vendored copy of webview_flutter_wkwebview that opens
+  `WKWebsiteDataStore(forIdentifier:)`, on iOS 17+ and macOS 14+. Older systems keep the shared store.
+  No code outside the plugin can set the store, because the plugin builds the WebView's configuration
+  itself.
+- **Windows and Linux: the system browser,** with the login warning (D18), until a separate decision on
+  WebView2 for Windows (Q15). Linux has no first-party Flutter WebView.
+- **What does not change.** The browser screen, trust on first use, origin mapping and the platform
+  allowance for plain HTTP on 127.0.0.1 only. The plugin's callbacks map onto the screen directly:
+  main-frame navigation requests, SSL errors with the leaf certificate (answered after the screen's
+  decision) and load errors. The plugin reports only certificates with a recoverable problem, so a
+  certificate the platform trusts never reaches the screen and is allowed without a pin check, as
+  [security.md](security.md#service-certificate-trust-on-first-use) already says.
+- **Unproven until a device run:** that Android accepts `setProfile` right after the plugin creates its
+  WebView (the fallback is a small patch to webview_flutter_android, as for Darwin); that the TV cursor
+  keeps the remote's keys with the platform view under it; and that iOS and macOS load an
+  `http://127.0.0.1` address under `NSAllowsLocalNetworking` (the broader fallback, an ATS exception for
+  web content, would need an owner decision).
+
+Why: it is the only candidate that builds in this repo today and has an active upstream, and the gaps
+(per-service storage and the tap) are the same in every candidate, so a plugin cannot close them.
+webview_flutter documents a native handle on Android and Darwin, which keeps the Android shim small and
+supported. The licences are the simplest (BSD-3-Clause, plus Apache-2.0 for androidx), with no extra
+build tools. Staging gives Android, where the TV is the target, real separation at once, and gives iOS the
+in-app browser straight away.
+
+Turned down:
+- **flutter_inappwebview.** Its stable release (6.1.5, October 2024) does not build with this repo's
+  Android Gradle Plugin 9.1.0. The release that does (6.2.0-beta.3) is a pre-release, and its upstream
+  has made no commit since February 2026. It has no per-service storage API on any platform either, and
+  it is a much larger surface (5 to 7 packages, and NuGet at build time on Windows). Its real
+  advantages are Windows (beta only) and richer error types, which do not decide the first release.
+- **A HoleBridge WebView plugin per platform:** four native implementations that each redo the platform
+  view, input, IME and focus plumbing, weeks per platform, when the first-party plugin leaves only small
+  gaps.
+- **The system browser everywhere:** on iOS, Safari takes the app to the background and suspends the
+  tunnel, so Open could not work there.
+- **Forking webview_flutter_android now:** its documented native handle is enough for the profile and the
+  tap. A fork stays the fallback if the device run shows it is not.
+
 ## Open questions
 
 | # | Question | Recommendation | Settled by |
@@ -521,3 +621,4 @@ Turned down:
 | Q12 | UDX in pure Go or through cgo? | **Settled (D32):** pure Go, no cgo | Owner, 2026-10-08 |
 | Q13 | How does a store app on a TV (no camera) get the application key? | **Settled (D36):** a handoff from a phone that already holds the host, over the LAN | Owner, 2026-10-08 |
 | Q14 | Is the Apple developer account enrolled as an organization? Apple publishes VPN apps only from organizations (App Review Guideline 5.4, D37). | Check before the M1 iOS spike. With an individual account, enroll an organization (needs a legal entity and a D-U-N-S number) or ship iOS without VPN mode | Owner, before the M1 iOS spike |
+| Q15 | How does Windows get the in-app browser? D40 leaves it on the system browser. No Windows WebView package offers navigation interception, a certificate answer and per-service profiles together. | Keep the system browser until the first release is out. Then choose between a HoleBridge WebView2 plugin for Windows only, a patch to a community plugin, and flutter_inappwebview on every platform | Owner, after a WebView2 spike |

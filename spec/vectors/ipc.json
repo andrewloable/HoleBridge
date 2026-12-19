@@ -28,11 +28,17 @@
         "services": [
           {
             "name": "web",
-            "kind": 2
+            "kind": 2,
+            "portHint": 8080,
+            "origins": [
+              "http://web.example:8080"
+            ]
           },
           {
             "name": "ssh",
-            "kind": 3
+            "kind": 3,
+            "portHint": 22,
+            "origins": []
           }
         ],
         "ports": [
@@ -46,7 +52,7 @@
           }
         ]
       },
-      "hex": "00020100000664697265637402037765620203737368030203776562fd901f0373736816"
+      "hex": "000201000006646972656374020377656202fd901f0117687474703a2f2f7765622e6578616d706c653a38303830037373680316000203776562fd901f0373736816"
     },
     {
       "name": "reply 3",
@@ -88,7 +94,8 @@
           "addresses": [
             "192.0.2.10"
           ],
-          "port": 9000
+          "port": 9000,
+          "discoveryPort": 27420
         },
         "ports": [
           {
@@ -102,7 +109,7 @@
         ],
         "bind": "127.0.0.1"
       },
-      "hex": "01010b6c6976696e672d726f6f6d09374b514d3458395452000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f010a3139322e302e322e3130fd28230203776562fd901f0373736816093132372e302e302e31"
+      "hex": "01010b6c6976696e672d726f6f6d09374b514d3458395452000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f010a3139322e302e322e3130fd2823fd1c6b0203776562fd901f0373736816093132372e302e302e31"
     },
     {
       "name": "connect 2",
@@ -114,12 +121,13 @@
         "appKey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
         "lan": {
           "addresses": [],
-          "port": 0
+          "port": 0,
+          "discoveryPort": 0
         },
         "ports": [],
         "bind": "0.0.0.0"
       },
-      "hex": "0102066f666669636509484a4b4d4e50515253ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000007302e302e302e30"
+      "hex": "0102066f666669636509484a4b4d4e50515253ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000007302e302e302e30"
     },
     {
       "name": "close 1",
@@ -375,15 +383,24 @@
         "list": [
           {
             "name": "web",
-            "kind": 1
+            "kind": 1,
+            "portHint": 443,
+            "origins": [
+              "https://photos.example",
+              "https://photos-alt.example"
+            ]
           },
           {
             "name": "ssh",
-            "kind": 3
+            "kind": 3,
+            "portHint": 22,
+            "origins": []
           },
           {
             "name": "dns",
-            "kind": 4
+            "kind": 4,
+            "portHint": 53,
+            "origins": []
           }
         ],
         "ports": [
@@ -401,7 +418,7 @@
           }
         ]
       },
-      "hex": "68000b6c6976696e672d726f6f6d030377656201037373680303646e73040303776562fd901f037373681603646e7335"
+      "hex": "68000b6c6976696e672d726f6f6d030377656201fdbb01021668747470733a2f2f70686f746f732e6578616d706c651a68747470733a2f2f70686f746f732d616c742e6578616d706c650373736803160003646e730435000303776562fd901f037373681603646e7335"
     },
     {
       "name": "services 2",
@@ -412,12 +429,14 @@
         "list": [
           {
             "name": "printer",
-            "kind": 0
+            "kind": 0,
+            "portHint": 0,
+            "origins": []
           }
         ],
         "ports": []
       },
-      "hex": "6800066f666669636501077072696e7465720000"
+      "hex": "6800066f666669636501077072696e74657200000000"
     },
     {
       "name": "reject 1",
@@ -504,9 +523,10 @@
           "192.0.2.10",
           "192.0.2.11"
         ],
-        "port": 9000
+        "port": 9000,
+        "discoveryPort": 27420
       },
-      "hex": "6d000b6c6976696e672d726f6f6d020a3139322e302e322e31300a3139322e302e322e3131fd2823"
+      "hex": "6d000b6c6976696e672d726f6f6d020a3139322e302e322e31300a3139322e302e322e3131fd2823fd1c6b"
     },
     {
       "name": "lan 2",
@@ -515,9 +535,10 @@
       "value": {
         "host": "office",
         "addresses": [],
-        "port": 0
+        "port": 0,
+        "discoveryPort": 0
       },
-      "hex": "6d00066f66666963650000"
+      "hex": "6d00066f6666696365000000"
     }
   ]
 }

@@ -140,6 +140,15 @@ final Map<String, String> _linkSecrets = {
 /// What the add-host flows must not show or print: every secret and every link form.
 final Map<String, String> _addHostSecrets = {..._secrets, ..._linkSecrets};
 
+/// The origins a host owner lists for a service (spec/ipc.md, point 4). They reach the app in the services
+/// list and are kept only in the per-host state, so no line may print them and no request may carry them. They
+/// are checked by the controller flows alone: the diagnostics do not redact them, and need not.
+const _originUrl = 'https://photos.example';
+final Map<String, String> _originSecrets = {
+  'the service origin': _originUrl,
+  'the service origin host': 'photos.example',
+};
+
 /// What the host screen must not show or print. It shows its service names and local ports on purpose, so the
 /// service name is left out; every other secret stays.
 final Map<String, String> _hostScreenSecrets = {
@@ -399,12 +408,16 @@ void main() {
           encode(
             ServicesEvent(
               host: _hostName,
-              list: const [ServiceEntry(name: _serviceName, kind: 2)],
+              list: const [
+                ServiceEntry(name: _serviceName, kind: 2, portHint: 443, origins: [_originUrl]),
+              ],
               ports: const [PortBinding(service: _serviceName, port: 8080)],
             ),
           ),
         );
         await pumpEventQueue();
+        // The services carry the origin, so an empty capture below means none was printed.
+        expect(controller.view(home.id).services.single.origins, [_originUrl]);
 
         // Reconnect: close the host, then connect it again with the store as it is now.
         await controller.reconnect(home.id);
@@ -471,6 +484,17 @@ void main() {
       );
 
       _expectNoSecretIn(_lines, where: 'the controller flows');
+
+      // The origins are kept off the wire from Dart: no request carries one, and no line prints one.
+      final originHex = _hex(Uint8List.fromList(utf8.encode(_originUrl)));
+      for (final request in host.requests) {
+        expect(
+          _hex(encode(request)).contains(originHex),
+          isFalse,
+          reason: 'a request of type ${request.type} carries a service origin',
+        );
+      }
+      _expectNoSecretIn(_lines, where: 'the controller flows, origins', secrets: _originSecrets);
     });
   });
 

@@ -4,9 +4,10 @@
 
 const c = require('compact-encoding')
 
-// Service kinds, handshake flag bits and reject codes, from docs/architecture.md.
+// Service kinds, handshake flag bits and reject codes, from docs/architecture.md. A flag bit adds no bytes to any
+// field: relayed (bit 6, value 64) is the host's word that the session came through the relay (decisions D39).
 const KIND = { unknown: 0, https: 1, http: 2, tcp: 3, udp: 4 }
-const FLAG = { resume: 1, lan: 2, datagrams: 4 }
+const FLAG = { resume: 1, lan: 2, datagrams: 4, discoveryPort: 32, relayed: 64 }
 const REJECT = { unknownService: 1, limitReached: 2, targetRefused: 3, targetTimedOut: 4 }
 
 // A struct encodes its fields in order. decode returns a plain object.
@@ -80,6 +81,16 @@ const lan = struct([
   ['port', c.uint]
 ])
 
+// The lan block with the discovery port: the same, plus discoveryPort after port, when flag bit 5 is set too.
+const lanWithDiscoveryPort = struct([
+  ['addresses', c.array(c.string)],
+  ['port', c.uint],
+  ['discoveryPort', c.uint]
+])
+
+// The lan encoding is picked by the handshake's flags, which come before it.
+const lanFor = (flags) => (flags & FLAG.discoveryPort ? lanWithDiscoveryPort : lan)
+
 const handshakeFields = struct([
   ['version', c.uint],
   ['flags', c.uint],
@@ -90,15 +101,15 @@ const handshakeFields = struct([
 const handshake = exact({
   preencode(state, m) {
     handshakeFields.preencode(state, m)
-    if (m.flags & FLAG.lan) lan.preencode(state, m.lan)
+    if (m.flags & FLAG.lan) lanFor(m.flags).preencode(state, m.lan)
   },
   encode(state, m) {
     handshakeFields.encode(state, m)
-    if (m.flags & FLAG.lan) lan.encode(state, m.lan)
+    if (m.flags & FLAG.lan) lanFor(m.flags).encode(state, m.lan)
   },
   decode(state) {
     const m = handshakeFields.decode(state)
-    if (m.flags & FLAG.lan) m.lan = lan.decode(state)
+    if (m.flags & FLAG.lan) m.lan = lanFor(m.flags).decode(state)
     return m
   }
 })

@@ -65,13 +65,25 @@ class IpcReply extends IpcMessage {
 }
 
 /// A service entry (the `services` struct of connect and the `list` of the services event): the
-/// service's name, then its kind in the handshake's numbering (0 unknown, 1 https, 2 http, 3 tcp,
-/// 4 udp; spec/ipc.md, Encoding).
+/// service's name, its kind in the handshake's numbering (0 unknown, 1 https, 2 http, 3 tcp, 4 udp),
+/// its port hint and the origins the host owner listed (spec/ipc.md, Encoding).
 class ServiceEntry {
-  const ServiceEntry({required this.name, required this.kind});
+  const ServiceEntry({
+    required this.name,
+    required this.kind,
+    this.portHint = 0,
+    this.origins = const [],
+  });
 
   final String name;
   final int kind;
+
+  /// The service's port on the host, from the handshake's port hint. 0 when none.
+  final int portHint;
+
+  /// The origins the host owner listed for the service, such as "https://jellyfin.example". Empty when
+  /// none are listed. The app keeps them in its per-host state only and never logs them.
+  final List<String> origins;
 }
 
 /// A service and the local port bound for it (the `ports` struct).
@@ -82,12 +94,14 @@ class PortBinding {
   final int port;
 }
 
-/// The `lan` struct of connect: the host's LAN addresses and port. Empty when none is known.
+/// The `lan` struct of connect: the host's LAN addresses, its TCP port and its UDP discovery port. Empty
+/// when none is known. A discovery port of 0 means unknown (spec/ipc.md).
 class LanAddresses {
-  const LanAddresses({required this.addresses, required this.port});
+  const LanAddresses({required this.addresses, required this.port, this.discoveryPort = 0});
 
   final List<String> addresses;
   final int port;
+  final int discoveryPort;
 }
 
 /// The `nat` struct of the status event: the engine's own NAT view.
@@ -450,9 +464,15 @@ class HandoffReceivedEvent extends IpcEvent {
   final Uint8List appKey;
 }
 
-/// lan (type 109), sent when a handshake carries the host's LAN addresses.
+/// lan (type 109), sent when a handshake carries the host's LAN addresses. discoveryPort is the host's UDP
+/// discovery port, 0 when unknown.
 class LanEvent extends IpcEvent {
-  const LanEvent({required this.host, required this.addresses, required this.port});
+  const LanEvent({
+    required this.host,
+    required this.addresses,
+    required this.port,
+    this.discoveryPort = 0,
+  });
 
   @override
   int get type => 109;
@@ -460,6 +480,7 @@ class LanEvent extends IpcEvent {
   final String host;
   final List<String> addresses;
   final int port;
+  final int discoveryPort;
 }
 
 /// The largest uint the engine's compact-encoding accepts: Number.MAX_SAFE_INTEGER, 2^53 - 1.
@@ -566,7 +587,8 @@ Uint8List encode(IpcMessage m) {
       w
         ..string(r.host)
         ..array(r.addresses, w.string)
-        ..uint(r.port);
+        ..uint(r.port)
+        ..uint(r.discoveryPort);
     default:
       throw ArgumentError.value(m, 'm', 'is not an IPC message');
   }
@@ -647,7 +669,12 @@ IpcMessage _body(_Reader r, int type, int id) => switch (type) {
   106 => ErrorEvent(code: r.string(), detail: r.string()),
   107 => HandoffCodeEvent(link: r.string()),
   108 => HandoffReceivedEvent(name: r.string(), key: r.string(), appKey: r.fixed32()),
-  109 => LanEvent(host: r.string(), addresses: r.array(r.string), port: r.uint()),
+  109 => LanEvent(
+    host: r.string(),
+    addresses: r.array(r.string),
+    port: r.uint(),
+    discoveryPort: r.uint(),
+  ),
   _ => throw const IpcDesync(),
 };
 
@@ -655,9 +682,18 @@ IpcMessage _body(_Reader r, int type, int id) => switch (type) {
 
 PortBinding _port(_Reader r) => PortBinding(service: r.string(), port: r.uint());
 
-ServiceEntry _serviceEntry(_Reader r) => ServiceEntry(name: r.string(), kind: r.uint());
+ServiceEntry _serviceEntry(_Reader r) => ServiceEntry(
+  name: r.string(),
+  kind: r.uint(),
+  portHint: r.uint(),
+  origins: r.array(r.string),
+);
 
-LanAddresses _lan(_Reader r) => LanAddresses(addresses: r.array(r.string), port: r.uint());
+LanAddresses _lan(_Reader r) => LanAddresses(
+  addresses: r.array(r.string),
+  port: r.uint(),
+  discoveryPort: r.uint(),
+);
 
 NatInfo _nat(_Reader r) =>
     NatInfo(host: r.string(), port: r.uint(), firewalled: r.bool_(), randomized: r.bool_());
@@ -806,11 +842,14 @@ class _Writer {
   void serviceEntry(ServiceEntry s) {
     string(s.name);
     uint(s.kind);
+    uint(s.portHint);
+    array(s.origins, string);
   }
 
   void lan(LanAddresses l) {
     array(l.addresses, string);
     uint(l.port);
+    uint(l.discoveryPort);
   }
 
   void nat(NatInfo n) {

@@ -8,8 +8,8 @@ Both services run the host as a dedicated, unprivileged account with its own con
 one holds a key: the keys live in files in that directory.
 
 The binary goes in `/usr/local/bin/holebridge`. Both units expect it there. The install script
-([cli.md, install](cli.md#install)) is meant to put it there, but it is not implemented yet. Until it
-is, copy the binary by hand:
+(`packaging/install.sh`, see [cli.md, install](cli.md#install) and its
+[options](cli.md#install-script-options)) puts it there. To copy the binary by hand instead:
 
 ```sh
 sudo install -m 0755 holebridge /usr/local/bin/holebridge
@@ -52,8 +52,8 @@ that directory as the `StateDirectory`, with mode 0700 and owned by `holebridge`
 
    `enable` starts the host at every boot. `Restart=on-failure` restarts it after a failure.
 
-4. Read the host's key and its link. This is how you pair an app, since the service does not print
-   them (see [Keys and the banner](#keys-and-the-banner)):
+4. Read the host's key and its link. This is how you pair an app, since the banner under the service
+   does not show them (see [Keys and the banner](#keys-and-the-banner)):
 
    ```sh
    sudo -u holebridge /usr/local/bin/holebridge --config /var/lib/holebridge key
@@ -129,11 +129,14 @@ or the environment. Protect the directory: it must be mode 0700 and owned by the
 the host refuses to start otherwise.
 
 When the host starts in a terminal, it prints a banner with the key, a QR code and a link. The link
-carries the application key too. Under the services, both units discard stdout (`StandardOutput=null`
-and `StandardOutPath=/dev/null`), so the banner never reaches the journal or a log file. The host has
-no option to print the banner somewhere else yet. Use `holebridge key` as in the steps above to get
-the same QR code and link on your terminal, and `holebridge app-key` to print the application key by
-itself.
+carries the application key too, so the banner prints that key block only when stdout is a terminal.
+When stdout is not a terminal, the banner prints its Hosting, LAN, Internet and Relay lines and a line
+that says the key is not shown, so the key never reaches the journal. Under both units, stdout goes to
+a log: the journal under systemd, and `/var/log/holebridge.log` under launchd, where the plist sets
+`StandardOutPath` and `StandardErrorPath` to that file. So the log holds the banner's Hosting, LAN,
+Internet and Relay lines and the line that says the key is not shown, and never the key block. Use
+`holebridge key` as in the steps above to get the same QR code and link on your terminal, and
+`holebridge app-key` to print the application key by itself.
 
 The host's log goes to the journal (Linux) or `/var/log/holebridge.log` (macOS). The host must never
 log a key ([security.md](security.md#rules-for-implementers)).

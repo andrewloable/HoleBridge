@@ -31,6 +31,9 @@ func (c *Client) Reconnect() error {
 		k.close()
 		return err
 	}
+	c.cur.tokMu.Lock()
+	c.oldTokens = append(c.oldTokens, c.cur.tokens...)
+	c.cur.tokMu.Unlock()
 	c.sess, c.cur = sess, k
 	return nil
 }

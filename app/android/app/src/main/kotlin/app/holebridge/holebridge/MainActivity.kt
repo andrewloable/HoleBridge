@@ -1,7 +1,10 @@
 package app.holebridge.holebridge
 
 import android.app.Activity
+import android.app.UiModeManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import app.holebridge.holebridge.vpn.ActivityVpnHost
 import app.holebridge.holebridge.vpn.VpnChannel
 import io.flutter.embedding.android.FlutterActivity
@@ -18,6 +21,12 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         vpnChannel = VpnChannel(vpnHost).also { it.attach(flutterEngine.dartExecutor.binaryMessenger) }
+        // The "holebridge/device" channel answers isTv: UiModeManager reports the television mode on Android TV
+        // and Google TV. It reads the UI mode only; no permission is needed.
+        DeviceChannel {
+            (getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType ==
+                Configuration.UI_MODE_TYPE_TELEVISION
+        }.attach(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     @Suppress("DEPRECATION") // onActivityResult: the only result route for a FlutterActivity.

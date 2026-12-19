@@ -30,7 +30,6 @@ import (
 const (
 	hdPayloadBytes    = 10 << 20         // each direction of a connection carries this many bytes
 	hdHeaderBytes     = 40               // 8-byte big-endian length, then the 32-byte SHA-256 of the payload
-	hdMaxBytes        = 64 << 20         // a declared length above this fails the transfer
 	hdStartTimeout    = 30 * time.Second // a node bootstraps, or a server announces, within this
 	hdLookupTimeout   = 60 * time.Second
 	hdConnectTimeout  = 90 * time.Second

@@ -61,6 +61,7 @@ type rawApp struct {
 	conn      *secretstream.Stream
 	tr        *appTransport
 	hs        chan protocol.Handshake
+	handshake protocol.Handshake     // the host's handshake, set before rawOver returns
 	got       chan any               // the channel messages the host sends, decoded, in arrival order
 	unordered chan protocol.Datagram // the unordered messages the host sends: the DHT route's datagrams
 }
@@ -98,6 +99,7 @@ func rawOver(t *testing.T, conn *secretstream.Stream, flags uint64, onHandshake 
 		Protocol: protocolName,
 		OnOpen: func(raw []byte) {
 			if hs, err := protocol.DecodeHandshake(raw); err == nil {
+				a.handshake = hs
 				select {
 				case a.hs <- hs:
 				default:

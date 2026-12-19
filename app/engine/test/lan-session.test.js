@@ -110,11 +110,12 @@ async function closedPort() {
   return listener.port
 }
 
-// withLanHost runs fn with a fake host whose LAN listener is on, and stops the host afterwards.
-async function withLanHost({ services = [] }, fn) {
+// withLanHost runs fn with a fake host whose LAN listener is on, and stops the host afterwards. flags are the
+// handshake flag bits the fake host sends (default 0).
+async function withLanHost({ services = [], flags = 0 }, fn) {
   const testnet = await createTestnet(5)
   try {
-    const fake = await createFakeHost({ testnet, key: TEST_KEY, appKey, services, lan: true })
+    const fake = await createFakeHost({ testnet, key: TEST_KEY, appKey, services, flags, lan: true })
     try {
       return await fn({ fake })
     } finally {
@@ -161,6 +162,19 @@ test('connectLan resolves with the services and route lan against the LAN listen
         [{ name: 'web', kind: protocol.KIND.http, port: 8080, origins: [] }],
         'services is the host handshake list'
       )
+      t.is(session.route, 'lan', 'the route is lan')
+    } finally {
+      session.destroy()
+    }
+  })
+}))
+
+// The relayed flag (value 64, decisions D39) in a LAN host handshake leaves the route lan: a LAN stream is never relayed,
+// and the host never sets the flag on the LAN.
+test('the relayed flag in a LAN host handshake leaves the route lan', catchThrows(async (t) => {
+  await withLanHost({ services: [{ name: 'web', kind: 'http', target: { port: 8080 } }], flags: 64 }, async ({ fake }) => {
+    const session = await lanConnect(fake.lanPort)
+    try {
       t.is(session.route, 'lan', 'the route is lan')
     } finally {
       session.destroy()

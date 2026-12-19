@@ -49,19 +49,24 @@ function bytes32(hex) {
   return Buffer.from(hex, 'hex')
 }
 
+// The lan struct of connect: the host's LAN addresses, its TCP port and its UDP discovery port (0 is unknown,
+// spec/ipc.md). The lan event carries the same three values.
 const LAN = struct([
   ['addresses', c.array(c.string)],
-  ['port', c.uint]
+  ['port', c.uint],
+  ['discoveryPort', c.uint]
 ])
 const PORT = struct([
   ['service', c.string],
   ['port', c.uint]
 ])
-// A service the host shares: its name, then its kind in the handshake's numbering (0 unknown, 1 https,
-// 2 http, 3 tcp, 4 udp; spec/ipc.md, Encoding).
+// A service the host shares: its name, its kind in the handshake's numbering (0 unknown, 1 https,
+// 2 http, 3 tcp, 4 udp), its port hint and the origins the host owner listed (spec/ipc.md, Encoding).
 const SERVICE = struct([
   ['name', c.string],
-  ['kind', c.uint]
+  ['kind', c.uint],
+  ['portHint', c.uint],
+  ['origins', c.array(c.string)]
 ])
 const NAT = struct([
   ['host', c.string],
@@ -108,7 +113,7 @@ const REQUESTS = [
         host: 'living-room',
         key: '7KQM4X9TR',
         appKey: APP_KEY,
-        lan: { addresses: ['192.0.2.10'], port: 9000 },
+        lan: { addresses: ['192.0.2.10'], port: 9000, discoveryPort: 27420 },
         ports: [
           { service: 'web', port: 8080 },
           { service: 'ssh', port: 22 }
@@ -119,7 +124,7 @@ const REQUESTS = [
         host: 'office',
         key: 'HJKMNPQRS',
         appKey: OTHER_APP_KEY,
-        lan: { addresses: [], port: 0 },
+        lan: { addresses: [], port: 0, discoveryPort: 0 },
         ports: [],
         bind: '0.0.0.0'
       }
@@ -274,9 +279,9 @@ const EVENTS = [
       {
         host: 'living-room',
         list: [
-          { name: 'web', kind: 1 },
-          { name: 'ssh', kind: 3 },
-          { name: 'dns', kind: 4 }
+          { name: 'web', kind: 1, portHint: 443, origins: ['https://photos.example', 'https://photos-alt.example'] },
+          { name: 'ssh', kind: 3, portHint: 22, origins: [] },
+          { name: 'dns', kind: 4, portHint: 53, origins: [] }
         ],
         ports: [
           { service: 'web', port: 8080 },
@@ -284,7 +289,11 @@ const EVENTS = [
           { service: 'dns', port: 53 }
         ]
       },
-      { host: 'office', list: [{ name: 'printer', kind: 0 }], ports: [] }
+      {
+        host: 'office',
+        list: [{ name: 'printer', kind: 0, portHint: 0, origins: [] }],
+        ports: []
+      }
     ]
   },
   {
@@ -338,11 +347,12 @@ const EVENTS = [
     enc: struct([
       ['host', c.string],
       ['addresses', c.array(c.string)],
-      ['port', c.uint]
+      ['port', c.uint],
+      ['discoveryPort', c.uint]
     ]),
     examples: [
-      { host: 'living-room', addresses: ['192.0.2.10', '192.0.2.11'], port: 9000 },
-      { host: 'office', addresses: [], port: 0 }
+      { host: 'living-room', addresses: ['192.0.2.10', '192.0.2.11'], port: 9000, discoveryPort: 27420 },
+      { host: 'office', addresses: [], port: 0, discoveryPort: 0 }
     ]
   }
 ]
@@ -368,8 +378,8 @@ const REPLY = {
       detail: '',
       route: 'direct',
       services: [
-        { name: 'web', kind: 2 },
-        { name: 'ssh', kind: 3 }
+        { name: 'web', kind: 2, portHint: 8080, origins: ['http://web.example:8080'] },
+        { name: 'ssh', kind: 3, portHint: 22, origins: [] }
       ],
       ports: [
         { service: 'web', port: 8080 },

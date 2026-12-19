@@ -69,6 +69,32 @@ async function freePorts(n) {
   return ports
 }
 
+// recordServers records the TCP servers made while it is installed, and the sockets they accept, so that a test can
+// close what the code under test left open. A bound server or an open socket keeps the Bare event loop alive, so a
+// regression that leaves one open would hang the run instead of failing the test. restore() puts TCP.createServer
+// back; closeAll() closes every recorded server and destroys every accepted socket (both are no-ops on one already
+// closed or destroyed).
+function recordServers() {
+  const created = []
+  const accepted = []
+  const createServer = TCP.createServer
+  TCP.createServer = function (...args) {
+    const server = createServer.apply(this, args)
+    created.push(server)
+    server.on('connection', (socket) => accepted.push(socket))
+    return server
+  }
+  return {
+    restore: () => {
+      TCP.createServer = createServer
+    },
+    closeAll: () => {
+      for (const server of created) server.close()
+      for (const socket of accepted) socket.destroy()
+    }
+  }
+}
+
 // connect opens a TCP connection to 127.0.0.1:port and resolves with the socket once it is connected.
 // socket.endedAt resolves when the socket closes, ends or errors. It is set up before the connect
 // completes, so an early close is not missed.
@@ -224,6 +250,62 @@ test('set closes the listener of a removed service and opens one for an added se
   t.is(third.db, dbPort, 'the added service is bound to its port')
   const dbSocket = await connect(dbPort)
   t.teardown(() => dbSocket.destroy())
+}))
+
+// A service that set() removes loses its listener at once, so its port refuses new connections. A socket it
+// accepted before the removal stays open and keeps carrying bytes both ways.
+test('a removed service keeps its open socket and refuses new connections', catchThrows(async (t) => {
+  const [sshPort] = await freePorts(1)
+  const calls = []
+  const listeners = new Listeners({ open: recordingOpen(calls), bind: '127.0.0.1' })
+  const servers = recordServers()
+  let socket = null
+  try {
+    await listeners.set([{ name: 'ssh', kind: 'tcp', port: sshPort }], {})
+    socket = await connect(sshPort)
+    await waitFor(() => calls.length === 1, 'open to be called')
+
+    await within(listeners.set([], {}), 'the removal of ssh')
+    t.is(listeners.address('ssh'), null, 'the removed service has no listener')
+    const refused = await thrownByAsync(() => connect(sshPort))
+    t.is(refused && refused.code, 'ECONNREFUSED', 'the port of the removed service refuses new connections')
+
+    const toHost = collect(calls[0].toHost, 4)
+    socket.write('ping')
+    t.is(await toHost, 'ping', 'the open socket still reaches the host')
+    const toApp = collect(socket, 4)
+    calls[0].fromHost.write('pong')
+    t.is(await toApp, 'pong', 'the host still reaches the open socket')
+  } finally {
+    servers.restore()
+    if (socket) socket.destroy()
+    servers.closeAll()
+    await listeners.close()
+  }
+}))
+
+// close() still destroys the open socket of a removed service, and it does not hang on that socket.
+test('close destroys the open socket of a removed service', catchThrows(async (t) => {
+  const [sshPort] = await freePorts(1)
+  const calls = []
+  const listeners = new Listeners({ open: recordingOpen(calls), bind: '127.0.0.1' })
+  const servers = recordServers()
+  let socket = null
+  try {
+    await listeners.set([{ name: 'ssh', kind: 'tcp', port: sshPort }], {})
+    socket = await connect(sshPort)
+    await waitFor(() => calls.length === 1, 'open to be called')
+
+    await within(listeners.set([], {}), 'the removal of ssh')
+    await within(listeners.close(), 'close of the listeners')
+    await within(socket.endedAt, 'the open socket of the removed service to be destroyed')
+    t.pass('close returned and destroyed the open socket of the removed service')
+  } finally {
+    servers.restore()
+    if (socket) socket.destroy()
+    servers.closeAll()
+    await listeners.close()
+  }
 }))
 
 test('bind 0.0.0.0 listens on all interfaces', catchThrows(async (t) => {

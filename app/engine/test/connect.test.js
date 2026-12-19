@@ -24,6 +24,9 @@ const WRONG_KEY_LIMIT = 15000
 const vectors = load('key-derivation.json')
 const appKey = hex(vectors.keys[0].appKey)
 const TEST_KEY = '7KQ-M4X-9TR'
+// The relayed handshake flag, bit 6 (docs/architecture.md, Encoding; decisions D39): the host sets it when the session
+// came through the relay, and the engine reports the route relay for a DHT session whose host handshake carries it.
+const RELAYED = 64
 // A different 9-symbol key from the same vectors. No host stands behind it, so its lookup finds nothing.
 const WRONG_KEY = b4a.toString(hex(vectors.keys[2].normalized), 'utf8')
 
@@ -84,10 +87,11 @@ async function withTestnet(fn) {
   }
 }
 
-// withHost runs fn with a fake host on a testnet, serving services, and stops the host afterwards.
-async function withHost({ services = [], version = 1, lan = false }, fn) {
+// withHost runs fn with a fake host on a testnet, serving services, and stops the host afterwards. flags (the
+// handshake flag bits) and onStream (called with each admitted app connection) go to the fake host unchanged.
+async function withHost({ services = [], version = 1, lan = false, flags = 0, onStream = null }, fn) {
   return withTestnet(async ({ testnet, dht }) => {
-    const fake = await createFakeHost({ testnet, key: TEST_KEY, appKey, services, version, lan })
+    const fake = await createFakeHost({ testnet, key: TEST_KEY, appKey, services, version, lan, flags, onStream })
     try {
       return await fn({ dht, fake })
     } finally {
@@ -160,10 +164,11 @@ test('a handshake kind reaches the services event with the same number', catchTh
       try {
         const frames = []
         const server = createServer({ send: (frame) => frames.push(frame), handlers: {} })
-        // The services event lists the handshake's entries as name and kind (spec/ipc.md, services).
+        // The services event lists the handshake's entries as the engine builds them: name, kind, port hint and origins
+        // (spec/ipc.md, services).
         server.emit('services', {
           host: 'living-room',
-          list: session.services.map(({ name, kind }) => ({ name, kind })),
+          list: session.services.map(({ name, kind, port, origins }) => ({ name, kind, portHint: port, origins })),
           ports: []
         })
         t.is(frames.length, 1, 'one services event is sent')
@@ -172,10 +177,10 @@ test('a handshake kind reaches the services event with the same number', catchTh
         t.alike(
           msg.body.list,
           [
-            { name: 'web', kind: protocol.KIND.https },
-            { name: 'ssh', kind: protocol.KIND.tcp }
+            { name: 'web', kind: protocol.KIND.https, portHint: 8443, origins: [] },
+            { name: 'ssh', kind: protocol.KIND.tcp, portHint: 0, origins: [] }
           ],
-          'each entry carries the kind the host sent in its handshake'
+          'each entry carries the kind the host sent in its handshake, with its port hint and origins'
         )
       } finally {
         session.destroy()
@@ -199,6 +204,35 @@ test('open web to an echo target echoes 1 MB', catchThrows(async (t) => {
         session.destroy()
       }
     })
+  } finally {
+    await echo.close()
+  }
+}))
+
+test('a host without the resume flag gets a session without resume: a dropped connection closes the open stream at once', catchThrows(async (t) => {
+  const echo = await createEchoServer()
+  const accepted = [] // the host's side of each connection, so that the test can drop the transport
+  try {
+    await withHost(
+      { services: [{ name: 'web', kind: 'http', target: { port: echo.port } }], onStream: (socket) => accepted.push(socket) },
+      async ({ dht }) => {
+        const session = await connect(dht) // default flags: the app offers resume
+        try {
+          t.is(session.flags & protocol.FLAG.resume, 0, 'the host did not set the resume flag')
+          const stream = await within(session.open('web'), 'the open of web')
+          const payload = payloadOf(1024)
+          stream.write(payload)
+          t.ok(b4a.equals(await within(readBytes(stream, payload.length), 'the echo'), payload), 'the stream echoes before the drop')
+          const closed = new Promise((resolve) => stream.once('close', resolve))
+          stream.on('error', () => {})
+          accepted[accepted.length - 1].destroy() // the transport dies
+          await within(closed, 'the stream to close after the drop (without resume there is no 60 s grace)')
+          t.ok(stream.destroyed, 'the stream is destroyed, not held for a reattach')
+        } finally {
+          session.destroy()
+        }
+      }
+    )
   } finally {
     await echo.close()
   }
@@ -232,6 +266,42 @@ test('the route is direct on the testnet', catchThrows(async (t) => {
     const session = await connect(dht)
     try {
       t.is(session.route, 'direct', 'the route is direct')
+    } finally {
+      session.destroy()
+    }
+  })
+}))
+
+test('a host handshake with the relayed flag gives route relay', catchThrows(async (t) => {
+  await withHost({ flags: RELAYED, services: [{ name: 'web', kind: 'http', target: { port: 8080 } }] }, async ({ dht }) => {
+    const session = await connect(dht)
+    try {
+      t.is(session.route, 'relay', 'the route is relay')
+      t.ok((session.flags & RELAYED) !== 0, 'the flags keep the relayed bit')
+    } finally {
+      session.destroy()
+    }
+  })
+}))
+
+test('a host handshake with other flags but not the relayed flag gives route direct', catchThrows(async (t) => {
+  const flags = protocol.FLAG.resume | protocol.FLAG.datagrams
+  await withHost({ flags, services: [{ name: 'web', kind: 'http', target: { port: 8080 } }] }, async ({ dht }) => {
+    const session = await connect(dht)
+    try {
+      t.is(session.route, 'direct', 'the route is direct')
+    } finally {
+      session.destroy()
+    }
+  })
+}))
+
+test('the engine sets the relayed flag in its handshake', catchThrows(async (t) => {
+  await withHost({ services: [{ name: 'web', kind: 'http', target: { port: 8080 } }] }, async ({ dht, fake }) => {
+    const session = await connect(dht)
+    try {
+      t.ok(fake.appFlags.length >= 1, 'the host saw the engine handshake')
+      t.ok((fake.appFlags[0] & RELAYED) !== 0, 'the engine handshake sets the relayed bit')
     } finally {
       session.destroy()
     }
@@ -283,5 +353,21 @@ test('a session outlives the lookup budget once the handshake is done', catchThr
     })
   } finally {
     await echo.close()
+  }
+}))
+
+test('connectDirect on a destroyed DHT rejects with HB-LOOKUP-TIMEOUT and the process survives', catchThrows(async (t) => {
+  const testnet = await createTestnet(3)
+  try {
+    const dht = new DHT({ bootstrap: testnet.bootstrap })
+    await dht.fullyBootstrapped()
+    await dht.destroy()
+    const err = await settle(() => within(connectDirect({ dht, key: TEST_KEY, appKey, lookupTimeout: 3000 }), 'connectDirect on a destroyed DHT'))
+    t.ok(err, 'connectDirect rejects')
+    t.is(err && err.code, 'HB-LOOKUP-TIMEOUT', 'with HB-LOOKUP-TIMEOUT')
+    await new Promise((resolve) => setTimeout(resolve, 200)) // an unhandled rejection ends the process in this wait
+    t.pass('the process is still running')
+  } finally {
+    await testnet.destroy()
   }
 }))

@@ -9,6 +9,7 @@ import 'src/engine/engine_host.dart';
 import 'src/engine/lifecycle.dart';
 import 'src/store/host_store.dart';
 import 'src/store/secure_backend.dart';
+import 'src/tv/tv_detect.dart';
 
 void main() {
   runApp(
@@ -16,6 +17,7 @@ void main() {
       host: EngineHost(),
       store: HostStore(SecureStorageBackend()),
       platform: _runningPlatform(),
+      detectTv: detectTv,
     ),
   );
 }

@@ -42,11 +42,10 @@ func (c *fakeClock) Advance(d time.Duration) {
 // makes its own counters, so the config of one call is the limits of one session.
 func config() Config {
 	return Config{
-		MaxDatagram:  maxDatagram,
-		Idle:         60 * time.Second,
-		PerSession:   NewCounter(256),
-		Total:        NewCounter(4096),
-		OrderedQueue: 256 << 10,
+		MaxDatagram: maxDatagram,
+		Idle:        60 * time.Second,
+		PerSession:  NewCounter(256),
+		Total:       NewCounter(4096),
 	}
 }
 
@@ -351,32 +350,6 @@ func TestUnknownServiceDropped(t *testing.T) {
 	}
 	if n := tb.Stats().Dropped.Unknown; n != 1 {
 		t.Fatalf("Dropped.Unknown = %d, want 1", n)
-	}
-}
-
-// Case 7: with the ordered queue full (LAN route), new datagrams are dropped and never delayed.
-func TestFullOrderedQueueDropsNotDelays(t *testing.T) {
-	defer failOnPanic(t)
-	target := listen(t)
-	release := make(chan struct{})
-	send := func(uint64, []byte) { <-release } // a stalled ordered channel
-	tb := NewTable(config(), send, resolver(target), time.Now)
-	t.Cleanup(tb.Close)
-	t.Cleanup(func() { close(release) }) // runs before tb.Close, so a blocked send can return
-
-	tb.OnFlow(protocol.Flow{Flow: 7, Service: "echo", Payload: []byte("hi")})
-	_, from := read(t, target)
-	// 400 KB of replies against a 256 KiB queue, while send is still blocked on the first one.
-	chunk := make([]byte, 1000)
-	for i := 0; i < 400; i++ {
-		write(t, target, chunk, from)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	for tb.Stats().Dropped.QueueFull == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("no datagram was dropped as QueueFull within 2 s: a full queue must drop, not delay")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

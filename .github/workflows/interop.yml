@@ -1,6 +1,6 @@
 # Interop: pears-go against the JS HyperDHT and the other JS reference libraries in interop/js, on three systems.
-# npm ci installs the JS peers first. CI is set on runners, so a missing node or package fails the interop tests
-# instead of letting them skip (interop/skip_test.go).
+# npm ci installs the JS peers, then the app engine modules the engine harness loads (interop/engine). CI is set
+# on runners, so a missing node or package fails the interop tests instead of letting them skip (interop/skip_test.go).
 name: Interop
 
 on:
@@ -33,9 +33,14 @@ jobs:
         with:
           node-version: lts/*
           cache: npm
-          cache-dependency-path: interop/js/package-lock.json
+          cache-dependency-path: |
+            interop/js/package-lock.json
+            app/engine/package-lock.json
       - name: Install the JS peers
         working-directory: interop/js
+        run: npm ci
+      - name: Install the app engine modules
+        working-directory: app/engine
         run: npm ci
       # The UDX throughput table runs here too, so the limit leaves room on slower runners.
       - name: Interop tests

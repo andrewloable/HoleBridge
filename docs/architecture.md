@@ -134,7 +134,7 @@ The app engine calls `hyperdht` directly (D34); pears-go implements the same on 
 |---|---|---|---|
 | **LAN** | App and host on the same network | TCP straight to the host, Noise on top | A signed UDP probe the host answers |
 | **Direct** | Different networks, punchable NATs | UDX over a hole-punched UDP path | HyperDHT lookup of the host public key |
-| **Relay** | Both sides behind randomizing NATs, e.g. both on mobile data | Through the owner's relay, still end-to-end encrypted | HyperDHT, when hole punching cannot work and a relay is set on both sides |
+| **Relay** | Both sides behind randomizing NATs, e.g. both on mobile data | Through the owner's relay, still end-to-end encrypted | Each side's relay policy offers the relay when that side's NAT randomizes; the app engine also retries once through it after a failed punch. A relay must be set on both sides |
 
 Every route carries the **same session**: Noise authenticated by the same key pairs, then the same
 Protomux channel and protocol. Only the carrier differs.
@@ -145,8 +145,9 @@ Protomux channel and protocol. Only the carrier differs.
    own /24 ([LAN route](#lan-route)). A whole sweep takes about 1.5 s. If the host answers, connect
    over the LAN.
 2. **Otherwise HyperDHT.** `dht.connect` finds the host and hole-punches. With a relay set on both
-   sides, HyperDHT falls back to it by itself when punching cannot work; connections that work
-   directly stay direct.
+   sides, the engine offers the relay when its own NAT randomizes, and the host offers it when the
+   host's NAT randomizes. If the punch still fails, the engine dials once more with the relay forced
+   (HyperDHT does not retry by itself). Connections that work directly stay direct.
 3. **Re-evaluate** when the device's addresses change (polled every 5 s: it joined or left a
    network) and when the session drops. A TV that was on the DHT route moves to the LAN when it
    finds the host there; a phone that walks out of the house moves from the LAN to the DHT.
@@ -353,11 +354,24 @@ as it would without a relay.
   server takes the `relayThrough` policy.
 - **Proof.** An interop test shows a Go host and a JS app meeting through a pears-go relay.
 
-**When it is used.** The policy offers the relay when the dial is forced (HyperDHT retrying after a
-failed punch) or when *that side's own* NAT randomizes. A phone on mobile data offers it from the
-app side, and a host on carrier NAT offers it from the host side. Either way a connection that can
-work directly stays direct. Whether HyperDHT falls back to the relay after a failed punch between
-one randomizing and one consistent NAT is verified in M1.
+**When it is used.** The policy offers the relay when *that side's own* NAT randomizes: a phone on
+mobile data from the app side, and a host on carrier NAT from the host side. HyperDHT calls the
+policy once per dial, with no argument, and never retries a dial. So the engine retries once with the
+relay forced when its first dial fails with `HOLEPUNCH_ABORTED`, `HOLEPUNCH_DOUBLE_RANDOMIZED_NATS`,
+`CANNOT_HOLEPUNCH` or `REMOTE_NOT_HOLEPUNCHABLE`, and that first dial offered no relay. The retry runs
+inside the same 60 s search. The host only answers dials, so it cannot retry. A connection that can
+work directly stays direct. Real networks still have to confirm the fallback between one randomizing
+and one consistent NAT: the real-network checklist and the M1 relay spike are to confirm it.
+
+**How the app knows a session is relayed.** HyperDHT does not say on a connection whether a relay
+carried it, but the host does: its accepted connection reports whether a relay pairing claimed the
+stream, and it knows this before it sends its handshake. The host then sets handshake flag bit 6
+(value 64, [flags](#encoding)) for an app that set it too ([decisions](decisions.md) D39). The app
+engine reports the route `relay` for a DHT session whose host handshake carries bit 6, and `direct`
+for one that does not, so the route badge reads Relay on a relayed session. The bit says only that a
+relay carried this session: the app never learns the relay's address. A host older than the bit never
+sets it, so a relayed session to such a host still reads Direct; `holebridge status` on the host
+lists the route it knows.
 
 **What the relay sees:** IP addresses, connection times and volumes, never content. It never logs
 the relay key, and logs how many pairings it matched every 10 minutes, so an owner can spot use
@@ -383,7 +397,7 @@ Each side sends one when the channel opens.
 | `version` | `1` | `1` |
 | `flags` | capability bits | capability bits |
 | `services` | | list of `{ name, kind, port, origins }`, described below |
-| `lan` | | behind a flag: the host's LAN addresses and port, for the app's next LAN probe |
+| `lan` | | behind a flag: the host's LAN addresses and port, for the app's next LAN probe; with the discovery port flag too, the UDP discovery port as well |
 
 Each `services` entry carries:
 
@@ -397,8 +411,10 @@ Nothing else about the target is sent: not its address, not its hostname. The ha
 replaces the app's cached list for that host.
 
 Optional fields are added behind `flags` bits, so a new feature does not bump `version`: stream
-resume (MVP), PIN (M4) and the host identity proof (M4) all arrive this way. A side that sees a
-different `version` closes the channel and reports, e.g., "This host speaks protocol v2 and this app
+resume (MVP), PIN (M4) and the host identity proof (M4) all arrive this way. A bit that adds bytes to a
+field an older peer already reads is sent only to a peer whose handshake set that bit too, since an older
+peer rejects trailing bytes and would fail the whole handshake (the discovery port bit, under Flags below).
+A side that sees a different `version` closes the channel and reports, e.g., "This host speaks protocol v2 and this app
 speaks v1: update the app from the store" (or "re-run the install script on the host"). Before 1.0
 there is no compatibility promise between versions ([decisions](decisions.md) D26).
 
@@ -444,6 +460,10 @@ Message indexes are append-only: never renumber, never reuse.
 - **Cancelled open.** An app that cancels an open before `opened` or `reject` arrives drops the
   stream, gives its slot back, and sends `close` for it, so the host frees its side. A late `opened`
   or `reject` for that id is ignored.
+- **`services` replaces the app's service list in full.** Entries are not merged by name. For a
+  service that is no longer listed, its local listener closes at once, so its port refuses new
+  connections, while the connections it already accepted stay open and keep carrying bytes until
+  they close.
 
 ### Encoding
 
@@ -454,7 +474,7 @@ listed:
 
 | Message | Fields and types |
 |---|---|
-| handshake | `version` uint; `flags` uint; `services` array of service; `lan` (only when flag bit 1 is set): `addresses` array of string (IPv4), `port` uint |
+| handshake | `version` uint; `flags` uint; `services` array of service; `lan` (only when flag bit 1 is set): `addresses` array of string (IPv4), `port` uint, and `discoveryPort` uint after `port` only when flag bit 5 is set too |
 | service | `name` string; `kind` uint (0 `unknown`, 1 `https`, 2 `http`, 3 `tcp`, 4 `udp`); `port` uint; `origins` array of string |
 | 0 `open` | `stream` uint; `service` string; `window` uint |
 | 1 `opened` | `stream` uint; `window` uint; `token` fixed 16 bytes (zeros when resume is off) |
@@ -470,7 +490,16 @@ listed:
 | unordered datagram (UDX message, not a channel message) | `flow` uint; `payload` buffer |
 
 - **Flags:** bit 0 (value 1) stream resume; bit 1 (2) `lan` present; bit 2 (4) unordered datagrams
-  supported. Bits 3 (PIN) and 4 (host identity proof) are reserved for M4.
+  supported; bit 5 (32) `discoveryPort` present in the `lan` block; bit 6 (64) the session came through
+  the relay. The app sets bit 5 to say it reads the discovery port. The host sets it only when it sends a
+  `lan` block and the app's handshake set bit 5, so an app that does not set it gets the `lan` block of
+  the layout above, with no discovery port. The app sets bit 6 to say it reads the route. The host sets
+  it only in the handshake of a DHT connection that a relay pairing claimed, and only when the app's
+  handshake set bit 6 ([decisions](decisions.md) D39); it never sets it on the LAN route. Bit 6 adds no
+  bytes to any field, so it changes no layout. Stream resume is on for a session only when both
+  handshakes set bit 0: the app sets it in every handshake, and with a host that does not, the session
+  runs without resume and a drop closes its streams at once. Bits 3 (PIN) and 4 (host identity proof)
+  are reserved for M4.
 - **`received`** is the total number of payload bytes received on the stream so far. **`limit`**
   is `received` plus the sender's free window: the highest offset the other side may send up to.
 - The app's handshake carries an empty `services` list and no `lan`.
@@ -500,8 +529,8 @@ uses flows, not streams.
     them.
   - The M1 datagram spike confirms which routes carry unordered datagrams, including through the
     relay. Any route that cannot falls back to message 10.
-- **Size.** A datagram larger than `maxDatagram` (default 1144 bytes) is dropped and counted, and the
-  app logs `HB-UDP-TOO-LARGE` once per flow (in VPN mode, once per UDP association; see Limits). There is no fragmentation. The default is the 1156-byte
+- **Size.** A datagram larger than `maxDatagram` (default 1144 bytes) is dropped. The host counts the
+  ones it drops; the app keeps no count and logs `HB-UDP-TOO-LARGE` once per flow (in VPN mode, once per UDP association; see Limits). There is no fragmentation. The default is the 1156-byte
   largest unordered message (measured in M1; see [spike-m1](spike-m1.md#unordered-datagrams)) less the
   frame header that an unordered datagram adds: the `flow` uint and the payload's length prefix. A
   flow id of 2^32 or more takes 9 bytes and a payload of 253 bytes or more takes a 3-byte prefix, so
@@ -606,6 +635,9 @@ in `host.json`, tuned during M2:
 | Receive window per stream | 2 MiB | Throughput on high-latency links (above) |
 | UDP flows | 256 per session, 4096 in total | Each flow holds a host-side socket; the app also holds at most 256 per session and drops the datagram of a new source beyond that |
 | UDP flow idle | 60 s, or the service's `idle` | Mirrors common NAT UDP timeouts |
+| Held datagrams per UDP port while the host has no session (app, `lib/hold.js`) | 256 datagrams and 256 KiB; an empty datagram counts as one byte; an entry older than 10 s is dropped | A datagram that arrives with no session waits for the next one. A port bound to 0.0.0.0 takes datagrams from the LAN, so the wait is capped: a datagram past a cap is dropped |
+| Origins per service sent to the app (engine, `lib/ipc.js`) | 16 origins, 300 bytes each | The host controls its handshake, and the app keeps the list in secure storage. An origin over the size is left out, and so is every origin past the 16th |
+| Services per host (`host.json` and the app, `lib/engine.js`) | 64 | Each service makes the app bind a local listener and keep its port hint and origins in secure storage. `host.json` refuses more with HB-CONFIG-INVALID; the app drops a handshake entry whose name fails the rule in [Service names](cli.md#service-names) and keeps the first 64 valid ones, logging HB-LIMIT-REACHED once per host |
 | VPN front (`lib/vpn-front.js`): control connections | 1024 in total; 256 UDP flows per UDP ASSOCIATE and 4096 in total; 256 DNS queries in flight; 10 s for the greeting and the request; 64 KiB sent before a CONNECT's stream opens | The network stack opens one association per device UDP flow, each with its own relay socket. Past a limit a connection is closed at once, or a datagram is dropped with no reply, and the code is logged once per association (HB-UDP-TOO-LARGE for size, HB-LIMIT-REACHED for the caps) or, for the control cap, once per front, again only after a control connection has closed and at least a minute has passed; and the front writes at most one line per code in each minute, over all its associations. No line holds an address or payload. A DNS query past the in-flight cap, or a datagram that would open a flow past the total cap, is dropped with no reply. A connection that sends more than 64 KiB before its CONNECT's stream opens is closed. A DNS query is held to 2048 bytes and a DNS reply to 1490 bytes instead of `maxDatagram`, since DNS does not ride the tunnel. The UDP layer (udx-native) delivers at most 2048 bytes per datagram, the 10-byte SOCKS header included, so a DNS query over 2038 bytes arrives truncated and is not supported; real queries are far smaller. The network stack reads at most 1500 bytes per datagram from the relay, the 10-byte SOCKS header included, so a DNS reply over 1490 bytes is dropped with no reply and not logged |
 | Max datagram (`maxDatagram`) | 1144 bytes (the 1156-byte unordered message measured in M1, [spike-m1](spike-m1.md#unordered-datagrams), less the 12-byte frame header at the widest flow id) | The largest payload that fits one unordered message after the frame header; larger datagrams are dropped and counted |
 | Largest protocol frame (Protomux, `maxFrame`) | 16777215 bytes (2^24 - 1) | The secret stream writes a frame atomically up to this size, and upstream Protomux splits a batch at 8 MiB so a batch stays under it. A frame over it is refused on send and fails the stream on receive. A batch inside a batch fails the stream on receive too, since upstream never sends one. A data message carries at most 65536 bytes, so its frame is about 65544 bytes |
@@ -634,7 +666,7 @@ the host's LAN addresses, so the next connect is fast.
 
 | Platform | Listeners and wake-on-connect |
 |---|---|
-| Desktop | The app process (tray, start at login) always holds them; a local connection wakes the session. |
+| Desktop | The app process holds them while it runs. Closing the window hides it to the tray and the engine keeps running, so a local connection wakes the session; only the tray's Quit stops the engine. Start at login (off by default) starts the app when the user signs in. Neither the tray nor Start at login is started by the app yet ([the app](cli.md#the-app)). |
 | Android (phone, TV) | With **VPN mode** on, the `VpnService` (a foreground service) keeps the service addresses up with no session, and a connection to one wakes the session. With no session it sends no network traffic. With VPN mode off, listeners exist only while the app is open. |
 | iPhone | With **VPN mode** on (M5), the packet tunnel extension does the same. Until then, only while the app is in the foreground, with no wake-on-connect. |
 
@@ -814,7 +846,9 @@ app never probes.
   - `https` and `http` show **Open**;
   - `tcp` and `udp` show **Copy address**;
   - `unknown` shows **Copy address** and **Try opening**, which loads `https://` and falls back to
-    `http://` on a TLS failure.
+    `http://` on a TLS failure. The fallback happens at most once, only for a TLS failure of the
+    service's own address, and never after the user refuses its certificate. In the system browser
+    (Linux desktop) the app cannot see a TLS failure, so Try opening loads `https://` only.
 
   Kinds reach the app in each session's handshake. A kind learned mid-session appears at the next
   session start, or on the M3 `services` push.
@@ -835,6 +869,8 @@ services share one loopback address:
   - A *different* certificate later shows a warning with both fingerprints and the choice to
     re-trust.
   - The service's settings show the pin and remove it.
+  - The rules, including a platform-trusted certificate with a stale pin, are in
+    [security.md](security.md#service-certificate-trust-on-first-use).
 - **Links that point at the service's real address.**
   - **By default** the browser maps navigation to the host's own LAN addresses (sent for the LAN
     route) at each service's port hint. That covers host-local targets only, and nothing when the
@@ -850,9 +886,14 @@ services share one loopback address:
 
   On phones and TVs, [VPN mode](#vpn-mode-android-and-ios) removes most of these by giving each
   service its own name and, with `origins`, its real hostname.
-- **Android TV.** A D-pad cursor mode: the arrows move a pointer, OK clicks, and a long press
-  scrolls. Web service tiles also offer **Use the native app**, which copies the address for
-  the service's own TV app.
+- **Android TV.** A D-pad cursor mode. The pointer starts in the middle of the page. An arrow
+  moves it, and it speeds up while the key is held, from 200 px/s to 1200 px/s over 1.5 s;
+  releasing the key stops it. OK (or Enter) taps once per press, at the pointer. Up and down
+  move the pointer for the first 0.5 s of a hold; a longer hold scrolls the page at 600 px/s
+  instead, and the pointer stays put, so crossing the page vertically takes several presses.
+  Left and right never scroll. While the cursor is on, the arrows do not move the focus between
+  controls, and Back leaves the browser as usual. Web service tiles also offer **Use the native
+  app**, which copies the address for the service's own TV app.
 
 **Where the in-app browser is not possible.** The M1 spike checks, per platform, for a usable
 WebView with storage separated per service:
@@ -861,7 +902,7 @@ WebView with storage separated per service:
 |---|---|
 | Pass | Opens the in-app browser |
 | WebView present, no separation | Opens the in-app browser with one shared store, and warns that logins can collide |
-| No usable WebView (Linux desktop, where Flutter has no first-party WebView; possibly some TVs) | Opens the system browser at the 127.0.0.1 address, with the same login warning. Trust pins and origin mapping are lost there. On a TV with no browser, the tile shows the address only. |
+| No usable WebView (Linux desktop, where Flutter has no first-party WebView; possibly some TVs) | Opens the system browser at the 127.0.0.1 address, with the same login warning. Trust pins and origin mapping are lost there. A TV is the exception: with no usable WebView it shows the address only and starts no browser, because a TV often has none and the app does not look for one. |
 
 Plain HTTP on the loopback needs an explicit allowance on each platform, granted for 127.0.0.1 only:
 
@@ -886,6 +927,10 @@ target.
 | Linux desktop | As above, but Flutter has no first-party WebView, so **Open** uses the system browser ([fallback](#the-in-app-browser)). |
 | Apple TV | Not planned: Flutter has no official tvOS support. |
 
+**Desktop shell (macOS, Windows, Linux).** The tray icon uses tray_manager 0.5.3: the menu bar on macOS,
+the system tray on Windows and the panel on Linux. Close to tray needs a window plugin and Start at login
+needs a launch-at-login package. Neither package is approved yet, so the app does not start the shell.
+
 ## State, status and logs
 
 - **Host:** `host.json` ([cli.md](cli.md#hostjson)) plus a state file of detected service kinds.
@@ -902,7 +947,7 @@ target.
   with its own VPN extension), because a saved key is a secret:
   - the hosts you added and their last LAN addresses;
   - the application keys it was provisioned with;
-  - the cached service list;
+  - the cached service list (names, kinds, port hints and the origins the host owner listed);
   - the local port each service got;
   - certificate pins;
   - each host's Share with my network setting;

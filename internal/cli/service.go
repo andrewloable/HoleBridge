@@ -265,15 +265,31 @@ func reloaded(dir string) bool {
 // hostRunning reports whether host.lock in dir names a live process. The host writes its process
 // ID in decimal and a newline. A missing or unreadable lock means no host is running.
 func hostRunning(dir string) bool {
+	pid, ok := lockedPID(dir)
+	return ok && processAlive(pid)
+}
+
+// hostLockedByAnother reports whether host.lock in dir names a live process other than this one. A host in a
+// container runs as the same process ID on every start (PID 1), so a lock left by an unclean stop names the process
+// that is starting now. That lock is stale, not a second host, and the host starts over it. Two live hosts on one
+// directory are still stopped by the control socket (internal/status).
+func hostLockedByAnother(dir string) bool {
+	pid, ok := lockedPID(dir)
+	return ok && pid != os.Getpid() && processAlive(pid)
+}
+
+// lockedPID returns the process ID that host.lock in dir holds. It reports false when the lock is missing,
+// unreadable, or does not hold a positive decimal integer.
+func lockedPID(dir string) (int, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, "host.lock"))
 	if err != nil {
-		return false
+		return 0, false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 	if err != nil || pid <= 0 {
-		return false
+		return 0, false
 	}
-	return processAlive(pid)
+	return pid, true
 }
 
 // processAlive reports whether a process with this ID exists. On POSIX, signal 0 checks without

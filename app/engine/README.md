@@ -31,13 +31,13 @@ loads. On desktop, stdout carries the IPC frames, so one stray log line would co
 
 Frames cross the channel as a 4-byte big-endian length and then the frame bytes. On mobile the
 channel is `BareKit.IPC`. Desktop has no `BareKit`, so `index.js` uses this process's own stdin and
-stdout through `bare-pipe`. `test/desktop-stdio.js` runs the engine that way and checks the echo.
-Until the IPC task replaces it, `index.js` echoes every frame back to the host.
+stdout through `bare-pipe`. `test/desktop-stdio.js` runs the engine that way and checks its replies:
+stdout carries exactly one frame per frame the engine is sent that it answers, and nothing else.
 
 ## Native addons on mobile
 
-The bundle loads native addons: today only `bare-pipe`, since `index.js` requires nothing else. The
-engine modules will add `udx-native`, `sodium-native` (through `sodium-universal`) and `bare-tcp`.
+The bundle loads native addons: `bare-pipe` for the channel, and through the engine modules
+`udx-native`, `sodium-native` (through `sodium-universal`) and `bare-tcp`.
 On desktop the bundle loads each addon from disk, next to itself. The copy script puts each addon in
 `app/assets/engine_addons/`, and `EngineHost` writes it back beside the bundle copy. The copies are
 for the build host only, so this works for macOS arm64 (checked by the desktop smoke test). How

@@ -27,16 +27,25 @@ List<Map<String, dynamic>> _portsJson(List<PortBinding> ports) => [
 
 List<ServiceEntry> _serviceEntries(Object? json) => [
   for (final s in json as List<dynamic>)
-    ServiceEntry(name: (s as Map<String, dynamic>)['name'] as String, kind: s['kind'] as int),
+    ServiceEntry(
+      name: (s as Map<String, dynamic>)['name'] as String,
+      kind: s['kind'] as int,
+      portHint: s['portHint'] as int,
+      origins: _strings(s['origins']),
+    ),
 ];
 
 List<Map<String, dynamic>> _serviceEntriesJson(List<ServiceEntry> list) => [
-  for (final s in list) {'name': s.name, 'kind': s.kind},
+  for (final s in list) {'name': s.name, 'kind': s.kind, 'portHint': s.portHint, 'origins': s.origins},
 ];
 
 LanAddresses _lan(Object? json) {
   final lan = json as Map<String, dynamic>;
-  return LanAddresses(addresses: _strings(lan['addresses']), port: lan['port'] as int);
+  return LanAddresses(
+    addresses: _strings(lan['addresses']),
+    port: lan['port'] as int,
+    discoveryPort: lan['discoveryPort'] as int,
+  );
 }
 
 NatInfo _nat(Object? json) {
@@ -172,6 +181,7 @@ IpcMessage _fromVector(Map<String, dynamic> v) {
         host: value['host'] as String,
         addresses: _strings(value['addresses']),
         port: value['port'] as int,
+        discoveryPort: value['discoveryPort'] as int,
       );
   }
   throw ArgumentError('no message for type ${v['type']} in vector ${v['name']}');
@@ -208,7 +218,11 @@ Map<String, dynamic> _valueOf(IpcMessage m) {
         'host': r.host,
         'key': r.key,
         'appKey': _hex(r.appKey),
-        'lan': {'addresses': r.lan.addresses, 'port': r.lan.port},
+        'lan': {
+          'addresses': r.lan.addresses,
+          'port': r.lan.port,
+          'discoveryPort': r.lan.discoveryPort,
+        },
         'ports': _portsJson(r.ports),
         'bind': r.bind,
       };
@@ -265,7 +279,12 @@ Map<String, dynamic> _valueOf(IpcMessage m) {
     case HandoffReceivedEvent r:
       return {'name': r.name, 'key': r.key, 'appKey': _hex(r.appKey)};
     case LanEvent r:
-      return {'host': r.host, 'addresses': r.addresses, 'port': r.port};
+      return {
+        'host': r.host,
+        'addresses': r.addresses,
+        'port': r.port,
+        'discoveryPort': r.discoveryPort,
+      };
     default:
       throw ArgumentError('no vector shape for ${m.runtimeType}');
   }
@@ -320,6 +339,28 @@ void main() {
     expect(() => decode(_bytes('0001020000000000')), throwsA(isA<IpcDesync>()));
     // session 1 from the vectors, with up set to 2.
     expect(() => decode(_bytes('65000b6c6976696e672d726f6f6d02')), throwsA(isA<IpcDesync>()));
+  });
+
+  test('decode gives a service entry its port hint and its origins, in order', () {
+    final v = _vectors.firstWhere((v) => v['name'] == 'services 1');
+    final m = decode(_bytes(v['hex'] as String)) as ServicesEvent;
+    final web = m.list.firstWhere((s) => s.name == 'web');
+    expect(web.kind, 1);
+    expect(web.portHint, 443);
+    expect(web.origins, ['https://photos.example', 'https://photos-alt.example']);
+    expect(m.list.firstWhere((s) => s.name == 'ssh').origins, isEmpty);
+  });
+
+  test('decode gives the lan event and connect its discovery port, and a frame cut before it does not decode', () {
+    final lanVector = _vectors.firstWhere((v) => v['name'] == 'lan 1');
+    final lanHex = lanVector['hex'] as String;
+    final event = decode(_bytes(lanHex)) as LanEvent;
+    expect(event.discoveryPort, 27420);
+    expect(() => decode(_bytes(lanHex.substring(0, lanHex.length - 2))), throwsA(isA<IpcDesync>()));
+
+    final connectVector = _vectors.firstWhere((v) => v['name'] == 'connect 1');
+    final request = decode(_bytes(connectVector['hex'] as String)) as ConnectRequest;
+    expect(request.lan.discoveryPort, 27420);
   });
 
   test('decode keeps a leading byte order mark in a string, as the engine does', () {

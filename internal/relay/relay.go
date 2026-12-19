@@ -34,6 +34,7 @@ var newTicker = func(d time.Duration) (<-chan time.Time, func()) {
 type Relay struct {
 	pub [32]byte
 	dht *hyperdht.DHT
+	bs  *blindrelay.Server
 }
 
 // Run derives the server and member key pairs of relayKey (normalized) and appKey, listens under the server
@@ -91,7 +92,13 @@ func Run(ctx context.Context, relayKey string, appKey [32]byte, dht *hyperdht.DH
 		}
 	}()
 
-	return &Relay{pub: server.Public, dht: dht}, nil
+	return &Relay{pub: server.Public, dht: dht, bs: bs}, nil
+}
+
+// Pairings returns how many connections the relay has paired so far (blindrelay Server.Pairings). The log line
+// every 10 minutes reports the same count; tests read it here.
+func (r *Relay) Pairings() uint64 {
+	return r.bs.Pairings()
 }
 
 // PublicKey returns the public key of the server key pair, the key members dial.

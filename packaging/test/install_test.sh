@@ -14,6 +14,7 @@
 # and the bin directory. A stub sudo that fails is first on PATH, and the test checks that it never ran. The
 # server and the temporary directory are removed on every exit path. The selection cases need a linux or
 # darwin test host; the detection case is skipped on a machine that is neither amd64 nor arm64.
+# Cases 11 to 16 cover HOLEBRIDGE_VERSION, an empty or ambiguous SHA256SUMS, exact names and the default URLs.
 #
 # The contract with install.sh, beyond docs/cli.md#install:
 #   HOLEBRIDGE_BASE_URL  the directory URL that holds SHA256SUMS and the archives (default: the GitHub
@@ -503,6 +504,243 @@ else
     ok "$cfg_test"
   fi
 fi
+
+# The curl stub for the default-location cases (run_default). It logs its arguments, one per line, in the
+# curl-args log and fails as curl does on an HTTP error (exit 22), so no case reaches the network through it.
+mkdir -p "$work/curlshim" || fixture_error "cannot create the curl stub directory"
+sed "s|__LOG__|$work/curl-args.log|" > "$work/curlshim/curl" <<'EOF'
+#!/bin/sh
+# Curl stub for packaging/test/install_test.sh: logs its arguments and fails.
+for arg in "$@"; do
+  printf '%s\n' "$arg" >> "__LOG__"
+done
+exit 22
+EOF
+chmod 755 "$work/curlshim/curl" || fixture_error "cannot make the curl stub executable"
+
+# run_default <case> [NAME=value ...]: runs install.sh for one case with the default release location: no
+# HOLEBRIDGE_BASE_URL, and the curl stub first on PATH. The curl-args log is emptied first. Output goes to
+# <case>/default.out and <case>/default.err. Returns its status.
+run_default() {
+  rdcase=$1
+  shift
+  rddir="$work/cases/$rdcase"
+  : > "$work/curl-args.log"
+  env -i \
+    PATH="$work/curlshim:$work/guard:$PATH" \
+    HOME="$rddir/home" \
+    TMPDIR="$rddir/tmp" \
+    HOLEBRIDGE_BIN_DIR="$rddir/bin" \
+    HOLEBRIDGE_ARCH=amd64 \
+    "$@" \
+    sh "$install_sh" >>"$rddir/default.out" 2>>"$rddir/default.err"
+}
+
+# nothing_installed <case>: true when the case's bin directory is empty, and install.sh neither wrote the
+# config directory nor ran holebridge.
+nothing_installed() {
+  ni_dir="$work/cases/$1"
+  is_empty_dir "$ni_dir/bin" && [ ! -e "$ni_dir/home/.config/holebridge" ] && [ ! -e "$ni_dir/home/holebridge-calls.log" ]
+}
+
+# host_sum <case>: the SHA-256 that the case's SHA256SUMS gives for the host archive (this OS, amd64).
+host_sum() {
+  awk -v n="holebridge_${version}_${host_os}_amd64.tar.gz" '$2 == n { print $1 }' "$work/serve/$1/SHA256SUMS"
+}
+
+# lookalike_lines <case> <sum>: copies the case's host archive under four lookalike names, and prints one
+# SHA256SUMS line with the real hash for each: a .sig suffix, an x prefix, a directory part and a .exe suffix.
+lookalike_lines() {
+  ll_rel="$work/serve/$1"
+  ll_real="$ll_rel/holebridge_${version}_${host_os}_amd64.tar.gz"
+  mkdir -p "$ll_rel/dir" || fixture_error "cannot create $ll_rel/dir"
+  for ll_name in \
+    "holebridge_${version}_${host_os}_amd64.tar.gz.sig" \
+    "xholebridge_${version}_${host_os}_amd64.tar.gz" \
+    "dir/holebridge_${version}_${host_os}_amd64.tar.gz" \
+    "holebridge_${version}_${host_os}_amd64.tar.gz.exe"; do
+    cp "$ll_real" "$ll_rel/$ll_name" || fixture_error "cannot copy the archive to $ll_name"
+    printf '%s  %s\n' "$2" "$ll_name"
+  done
+}
+
+# bad_version <case> <value>: HOLEBRIDGE_VERSION=<value> is refused before anything is fetched. The local release
+# server must get no request for the case, and the default location must get no curl call.
+bad_version() {
+  bv_case=$1
+  bv_value=$2
+  bv_dir="$work/cases/$bv_case"
+  new_case "$bv_case"
+
+  run_install "$bv_case" HOLEBRIDGE_ARCH=amd64 "HOLEBRIDGE_VERSION=$bv_value"
+  bv_status=$?
+  bv_gets=$(grep -c "\"GET /$bv_case/" "$work/server.log" 2>/dev/null) || bv_gets=0
+  bv_test="HOLEBRIDGE_VERSION '$bv_value' is refused before the local release server is asked"
+  if [ "$bv_status" -eq 0 ]; then
+    not_ok "$bv_test" "install.sh exited 0" "$bv_dir/err"
+  elif ! grep -qF HOLEBRIDGE_VERSION "$bv_dir/err"; then
+    not_ok "$bv_test" "stderr does not name HOLEBRIDGE_VERSION" "$bv_dir/err"
+  elif [ "$bv_gets" -ne 0 ]; then
+    not_ok "$bv_test" "the release server got $bv_gets requests for $bv_case" "$bv_dir/err"
+  elif [ -e "$work/injected" ] || ! nothing_installed "$bv_case"; then
+    not_ok "$bv_test" "something was installed, configured or run" "$bv_dir/err"
+  else
+    ok "$bv_test"
+  fi
+
+  run_default "$bv_case" "HOLEBRIDGE_VERSION=$bv_value"
+  bv_status=$?
+  bv_test="HOLEBRIDGE_VERSION '$bv_value' is refused before the default release location is asked"
+  if [ "$bv_status" -eq 0 ]; then
+    not_ok "$bv_test" "install.sh exited 0" "$bv_dir/default.err"
+  elif ! grep -qF HOLEBRIDGE_VERSION "$bv_dir/default.err"; then
+    not_ok "$bv_test" "stderr does not name HOLEBRIDGE_VERSION" "$bv_dir/default.err"
+  elif [ -s "$work/curl-args.log" ]; then
+    not_ok "$bv_test" "curl was called" "$bv_dir/default.err"
+  elif [ -e "$work/injected" ] || ! nothing_installed "$bv_case"; then
+    not_ok "$bv_test" "something was installed, configured or run" "$bv_dir/default.err"
+  else
+    ok "$bv_test"
+  fi
+}
+
+# default_url_case <case> <test name> <URL> [NAME=value ...]: runs install.sh with the default release location.
+# curl must be asked for the URL, the run must fail (the stub fails), and nothing may be installed.
+default_url_case() {
+  du_case=$1
+  du_test=$2
+  du_url=$3
+  shift 3
+  new_case "$du_case"
+  run_default "$du_case" "$@"
+  du_status=$?
+  du_dir="$work/cases/$du_case"
+  if [ "$du_status" -eq 0 ]; then
+    not_ok "$du_test" "install.sh exited 0" "$du_dir/default.err"
+  elif ! grep -qxF "$du_url" "$work/curl-args.log"; then
+    not_ok "$du_test" "curl was not asked for $du_url" "$du_dir/default.err"
+  elif ! nothing_installed "$du_case"; then
+    not_ok "$du_test" "something was installed, configured or run" "$du_dir/default.err"
+  else
+    ok "$du_test"
+  fi
+}
+
+# 11. HOLEBRIDGE_VERSION installs the host archive, with or without a leading v.
+new_case ver_plain
+run_install ver_plain HOLEBRIDGE_ARCH=amd64 HOLEBRIDGE_VERSION="$version"
+status=$?
+check_archive "HOLEBRIDGE_VERSION=$version installs the ${host_os}_amd64 archive" ver_plain amd64 "$status"
+
+new_case ver_v
+run_install ver_v HOLEBRIDGE_ARCH=amd64 HOLEBRIDGE_VERSION="v$version"
+status=$?
+check_archive "HOLEBRIDGE_VERSION=v$version installs the ${host_os}_amd64 archive" ver_v amd64 "$status"
+
+# 12. A HOLEBRIDGE_VERSION that the SHA256SUMS does not list fails, and nothing is installed.
+new_case ver_mismatch
+mdir="$work/cases/ver_mismatch"
+run_install ver_mismatch HOLEBRIDGE_ARCH=amd64 HOLEBRIDGE_VERSION=9.9.9
+status=$?
+mtest="HOLEBRIDGE_VERSION=9.9.9 fails when SHA256SUMS is for $version"
+if [ "$status" -eq 0 ]; then
+  not_ok "$mtest" "install.sh exited 0" "$mdir/err"
+elif ! grep -qF 9.9.9 "$mdir/err" || ! grep -qF "$version" "$mdir/err"; then
+  not_ok "$mtest" "stderr does not name both 9.9.9 and $version" "$mdir/err"
+elif ! nothing_installed ver_mismatch; then
+  not_ok "$mtest" "something was installed, configured or run" "$mdir/err"
+else
+  ok "$mtest"
+fi
+
+# 13. Malformed HOLEBRIDGE_VERSION values are refused before any fetch. The last value holds a command
+# substitution that would create the marker file if the value were ever run as shell code.
+bad_version badver1 '1.0/../x'
+bad_version badver2 '1.0 -o x'
+bad_version badver3 '-1'
+bad_version badver4 '1.0?x=1'
+# shellcheck disable=SC2016 # the value is literal text: it must reach install.sh unexpanded
+bad_version badver5 '$(touch '"$work"'/injected)'
+
+# 14. An empty SHA256SUMS fails before anything is installed.
+new_case nosums
+: > "$work/serve/nosums/SHA256SUMS"
+run_install nosums HOLEBRIDGE_ARCH=amd64
+status=$?
+ndir="$work/cases/nosums"
+ntest="an empty SHA256SUMS fails before anything is installed"
+if [ "$status" -eq 0 ]; then
+  not_ok "$ntest" "install.sh exited 0" "$ndir/err"
+elif ! grep -qF SHA256SUMS "$ndir/err"; then
+  not_ok "$ntest" "stderr does not name SHA256SUMS" "$ndir/err"
+elif ! nothing_installed nosums; then
+  not_ok "$ntest" "something was installed, configured or run" "$ndir/err"
+else
+  ok "$ntest"
+fi
+
+# 15. Exact name matching. Lookalike names are not the host archive, the host line is still found when they come
+# first, and two lines for the host archive with different versions are refused.
+new_case names_only
+nsums="$work/serve/names_only/SHA256SUMS"
+sum=$(host_sum names_only)
+[ "${#sum}" -eq 64 ] || fixture_error "no SHA-256 line for the host archive in names_only"
+awk -v n="holebridge_${version}_${host_os}_amd64.tar.gz" '$2 != n' "$nsums" > "$work/cases/names_only/others.txt" \
+  || fixture_error "cannot read $nsums"
+{ cat "$work/cases/names_only/others.txt"; lookalike_lines names_only "$sum"; } > "$nsums" \
+  || fixture_error "cannot write $nsums"
+run_install names_only HOLEBRIDGE_ARCH=amd64
+status=$?
+ndir="$work/cases/names_only"
+ntest="lookalike names of the host archive are not matched"
+if [ "$status" -eq 0 ]; then
+  not_ok "$ntest" "install.sh exited 0" "$ndir/err"
+elif ! grep -qF 'lists 0 archives' "$ndir/err"; then
+  not_ok "$ntest" "stderr does not say that SHA256SUMS lists 0 archives" "$ndir/err"
+elif ! nothing_installed names_only; then
+  not_ok "$ntest" "something was installed, configured or run" "$ndir/err"
+else
+  ok "$ntest"
+fi
+
+new_case names_before
+bsums="$work/serve/names_before/SHA256SUMS"
+sum=$(host_sum names_before)
+[ "${#sum}" -eq 64 ] || fixture_error "no SHA-256 line for the host archive in names_before"
+{ lookalike_lines names_before "$sum"; cat "$bsums"; } > "$work/cases/names_before/SHA256SUMS.new" \
+  || fixture_error "cannot write the SHA256SUMS of names_before"
+mv "$work/cases/names_before/SHA256SUMS.new" "$bsums" || fixture_error "cannot replace the SHA256SUMS of names_before"
+run_install names_before HOLEBRIDGE_ARCH=amd64
+status=$?
+check_archive "lookalike names before the host archive line do not change the choice" names_before amd64 "$status"
+
+new_case names_two
+wsums="$work/serve/names_two/SHA256SUMS"
+sum=$(host_sum names_two)
+[ "${#sum}" -eq 64 ] || fixture_error "no SHA-256 line for the host archive in names_two"
+printf '%s  holebridge_9.9.9_%s_amd64.tar.gz\n' "$sum" "$host_os" >> "$wsums" || fixture_error "cannot add the 9.9.9 line"
+cp "$work/serve/names_two/holebridge_${version}_${host_os}_amd64.tar.gz" \
+  "$work/serve/names_two/holebridge_9.9.9_${host_os}_amd64.tar.gz" || fixture_error "cannot copy the 9.9.9 archive"
+run_install names_two HOLEBRIDGE_ARCH=amd64
+status=$?
+wdir="$work/cases/names_two"
+wtest="two lines for the host archive with different versions are refused"
+if [ "$status" -eq 0 ]; then
+  not_ok "$wtest" "install.sh exited 0" "$wdir/err"
+elif ! grep -qF 'exactly one' "$wdir/err"; then
+  not_ok "$wtest" "stderr does not say exactly one" "$wdir/err"
+elif ! nothing_installed names_two; then
+  not_ok "$wtest" "something was installed, configured or run" "$wdir/err"
+else
+  ok "$wtest"
+fi
+
+# 16. The default release location, through the curl stub: the latest release, or the release of HOLEBRIDGE_VERSION.
+latest=https://github.com/andrewloable/HoleBridge/releases/latest/download/SHA256SUMS
+pinned=https://github.com/andrewloable/HoleBridge/releases/download/v0.1.0/SHA256SUMS
+default_url_case dflt_latest "without HOLEBRIDGE_VERSION, the default location is the latest release" "$latest"
+default_url_case dflt_pinned "HOLEBRIDGE_VERSION=0.1.0 uses the v0.1.0 release location" "$pinned" HOLEBRIDGE_VERSION=0.1.0
+default_url_case dflt_pinned_v "HOLEBRIDGE_VERSION=v0.1.0 uses the v0.1.0 release location" "$pinned" HOLEBRIDGE_VERSION=v0.1.0
 
 # Guard: sudo never ran, and no holebridge binary appeared in a system location.
 if [ -e "$sudo_marker" ]; then

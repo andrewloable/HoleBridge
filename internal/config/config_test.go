@@ -665,3 +665,51 @@ func TestSaveWritesOnlyChangedLimit(t *testing.T) {
 		t.Errorf("limits: want only sessionsPerKey 8, got %d fields", len(f.Limits))
 	}
 }
+
+// manyServicesJSON is a host.json whose services object holds n services named svc-1 to svc-n.
+func manyServicesJSON(n int) string {
+	var b strings.Builder
+	b.WriteString(`{"services":{`)
+	for i := 1; i <= n; i++ {
+		if i > 1 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `"svc-%d":{"target":"127.0.0.1:8080"}`, i)
+	}
+	b.WriteString(`}}`)
+	return b.String()
+}
+
+// A host holds at most 64 services (docs/architecture.md, Limits). 64 loads; 65 is HB-CONFIG-INVALID, and
+// the detail names the limit.
+func TestLoadRefusesMoreThan64Services(t *testing.T) {
+	dir := t.TempDir()
+	writeHostJSON(t, dir, manyServicesJSON(64), 0o600)
+	if _, err := Load(dir); err != nil {
+		t.Fatalf("Load of 64 services: want no error, got %s", report(err))
+	}
+
+	writeHostJSON(t, dir, manyServicesJSON(65), 0o600)
+	_, err := Load(dir)
+	if errCode(err) != "HB-CONFIG-INVALID" {
+		t.Fatalf("Load of 65 services: want HB-CONFIG-INVALID, got %s", report(err))
+	}
+	if !strings.Contains(err.Error(), "64") {
+		t.Errorf("Load of 65 services: want the detail to name the limit 64, got %q", err.Error())
+	}
+}
+
+// Save refuses 65 services too, so service add cannot write a host.json that Load would reject.
+func TestSaveRefusesMoreThan64Services(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new")
+	c := Defaults()
+	for i := 1; i <= 65; i++ {
+		c.Services[fmt.Sprintf("svc-%d", i)] = Service{Target: "127.0.0.1:8080"}
+	}
+	if err := Save(dir, c); errCode(err) != "HB-CONFIG-INVALID" {
+		t.Fatalf("Save of 65 services: want HB-CONFIG-INVALID, got %s", report(err))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "host.json")); !os.IsNotExist(err) {
+		t.Error("Save wrote host.json for 65 services")
+	}
+}

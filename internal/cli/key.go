@@ -73,8 +73,8 @@ func showKey(dir string, env Env) error {
 }
 
 // keyBlock returns the key lines of a host's banner and of holebridge key: the Key line with its dashes, the QR
-// code of the key link, and the link. The link carries the application key, so the block is a secret: it is
-// printed only where docs/cli.md shows it.
+// code of the key link, and the link. The link carries the application key, so the block is a secret: a banner prints
+// it only to a terminal (printBanner), and holebridge key always prints it.
 func keyBlock(hostKey string, appKey [32]byte) (string, error) {
 	link := links.KeyLink(links.DefaultBase, hostKey, appKey)
 	code, err := qr.Encode(link, qr.M)

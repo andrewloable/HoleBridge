@@ -88,7 +88,7 @@ func shareWith(r hostRunner) Command {
 		if err != nil {
 			return err
 		}
-		printBanner(env.Stdout, fmt.Sprintf("Sharing %s as %q (temporary key)", target, name), block, rh, true, false)
+		printBanner(env.Stdout, fmt.Sprintf("Sharing %s as %q (temporary key)", target, name), block, shareKeyHint, rh, true, false)
 		return rh.Wait()
 	}
 }

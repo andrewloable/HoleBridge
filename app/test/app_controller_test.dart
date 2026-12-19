@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
+import 'package:holebridge/src/engine/engine_client.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:holebridge/src/keys/normalize.dart';
 import 'package:holebridge/src/store/host_store.dart';
@@ -124,8 +125,13 @@ void main() {
           ServicesEvent(
             host: 'Home',
             list: const [
-              ServiceEntry(name: 'ssh', kind: 3),
-              ServiceEntry(name: 'web', kind: 2),
+              ServiceEntry(name: 'ssh', kind: 3, portHint: 22),
+              ServiceEntry(
+                name: 'web',
+                kind: 2,
+                portHint: 8096,
+                origins: ['http://jellyfin.example:8096'],
+              ),
             ],
             ports: const [
               PortBinding(service: 'ssh', port: 2222),
@@ -141,8 +147,56 @@ void main() {
       expect([for (final service in view.services) service.name], ['ssh', 'web']);
       expect(view.services.firstWhere((s) => s.name == 'ssh').port, 2222);
       expect(view.services.firstWhere((s) => s.name == 'web').port, 8080);
+      expect(view.services.firstWhere((s) => s.name == 'ssh').portHint, 22);
+      expect(view.services.firstWhere((s) => s.name == 'ssh').origins, isEmpty);
+      expect(view.services.firstWhere((s) => s.name == 'web').portHint, 8096);
+      expect(view.services.firstWhere((s) => s.name == 'web').origins, [
+        'http://jellyfin.example:8096',
+      ]);
       expect(await store.servicesCache(added.id), ['ssh', 'web']);
       expect(await store.ports(added.id), {'ssh': 2222, 'web': 8080});
+      expect(await store.servicePortHints(added.id), {'ssh': 22, 'web': 8096});
+      expect(await store.serviceOrigins(added.id), {
+        'ssh': <String>[],
+        'web': ['http://jellyfin.example:8096'],
+      });
+    });
+
+    test('a connect reply that is ok sets the port hints and origins of its services', () async {
+      final store = HostStore(_MemoryBackend());
+      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+      final host = FakeEngineHost();
+      addTearDown(host.close);
+      host.onRequest = (request) => host.deliver(
+        encode(
+          IpcReply(
+            id: request.id,
+            ok: true,
+            route: 'lan',
+            services: const [
+              ServiceEntry(
+                name: 'web',
+                kind: 2,
+                portHint: 8096,
+                origins: ['http://jellyfin.example:8096'],
+              ),
+            ],
+            ports: const [PortBinding(service: 'web', port: 2222)],
+          ),
+        ),
+      );
+      final controller = await _started(host, store);
+
+      await controller.connect(added.id);
+      await pumpEventQueue();
+
+      final service = controller.view(added.id).services.single;
+      expect(service.portHint, 8096);
+      expect(service.origins, ['http://jellyfin.example:8096']);
+      expect(await store.servicePortHints(added.id), {'web': 8096});
+      expect(await store.serviceOrigins(added.id), {
+        'web': ['http://jellyfin.example:8096'],
+      });
     });
 
     test("a route event 'looking' then 'direct' updates the badge state in order", () async {
@@ -219,7 +273,14 @@ void main() {
           );
         } else if (request is ConnectRequest) {
           host.deliver(
-            encode(IpcReply(id: request.id, ok: true, route: 'direct', services: const [ServiceEntry(name: 'ssh', kind: 3)])),
+            encode(
+              IpcReply(
+                id: request.id,
+                ok: true,
+                route: 'direct',
+                services: const [ServiceEntry(name: 'ssh', kind: 3)],
+              ),
+            ),
           );
         } else {
           host.deliver(encode(IpcReply(id: request.id, ok: true)));
@@ -338,33 +399,88 @@ void main() {
       });
     }
 
-    test('the names and kinds of the services are shown after a restart, before any session is up', () async {
-      final backend = _MemoryBackend();
-      final store = HostStore(backend);
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final first = _answeringHost();
-      addTearDown(first.close);
-      await _started(first, store);
-      first.deliver(
-        encode(
-          const ServicesEvent(
-            host: 'Home',
-            list: [ServiceEntry(name: 'ssh', kind: 3), ServiceEntry(name: 'web', kind: 1)],
-            ports: [PortBinding(service: 'ssh', port: 2222)],
+    test(
+      'the names and kinds of the services are shown after a restart, before any session is up',
+      () async {
+        final backend = _MemoryBackend();
+        final store = HostStore(backend);
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final first = _answeringHost();
+        addTearDown(first.close);
+        await _started(first, store);
+        first.deliver(
+          encode(
+            const ServicesEvent(
+              host: 'Home',
+              list: [
+                ServiceEntry(name: 'ssh', kind: 3),
+                ServiceEntry(name: 'web', kind: 1),
+              ],
+              ports: [PortBinding(service: 'ssh', port: 2222)],
+            ),
           ),
-        ),
-      );
-      await pumpEventQueue();
+        );
+        await pumpEventQueue();
 
-      // The next run of the app: a new controller over the same store, and no session up.
-      final second = FakeEngineHost();
-      addTearDown(second.close);
-      final controller = await _started(second, HostStore(backend));
+        // The next run of the app: a new controller over the same store, and no session up.
+        final second = FakeEngineHost();
+        addTearDown(second.close);
+        final controller = await _started(second, HostStore(backend));
 
-      final services = controller.view(added.id).services;
-      expect([for (final s in services) (s.name, s.kind)], [('ssh', 'tcp'), ('web', 'https')]);
-      expect(services.map((s) => s.port), [null, null], reason: 'nothing is bound before a session is up');
-    });
+        final services = controller.view(added.id).services;
+        expect([for (final s in services) (s.name, s.kind)], [('ssh', 'tcp'), ('web', 'https')]);
+        expect(services.map((s) => s.port), [
+          null,
+          null,
+        ], reason: 'nothing is bound before a session is up');
+      },
+    );
+
+    test(
+      'the port hints and origins are shown after a restart, before any session is up',
+      () async {
+        final backend = _MemoryBackend();
+        final store = HostStore(backend);
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final first = _answeringHost();
+        addTearDown(first.close);
+        await _started(first, store);
+        first.deliver(
+          encode(
+            const ServicesEvent(
+              host: 'Home',
+              list: [
+                ServiceEntry(name: 'ssh', kind: 3, portHint: 22),
+                ServiceEntry(
+                  name: 'web',
+                  kind: 2,
+                  portHint: 8096,
+                  origins: ['http://jellyfin.example:8096'],
+                ),
+              ],
+              ports: [PortBinding(service: 'web', port: 8080)],
+            ),
+          ),
+        );
+        await pumpEventQueue();
+
+        // The next run of the app: a new controller over the same store, and no session up.
+        final second = FakeEngineHost();
+        addTearDown(second.close);
+        final controller = await _started(second, HostStore(backend));
+
+        final services = controller.view(added.id).services;
+        expect([for (final s in services) s.name], ['ssh', 'web']);
+        expect([for (final s in services) s.portHint], [22, 8096]);
+        expect(
+          [for (final s in services) s.origins],
+          [
+            <String>[],
+            ['http://jellyfin.example:8096'],
+          ],
+        );
+      },
+    );
 
     test('the relay request carries the first held application key', () async {
       final store = HostStore(_MemoryBackend());
@@ -377,24 +493,31 @@ void main() {
       await _started(host, store);
 
       final relay = host.requestsOf<RelayRequest>().single;
-      expect(_b64(relay.appKey), _b64(_appKeyA), reason: 'the first application key in appKeys() order');
+      expect(
+        _b64(relay.appKey),
+        _b64(_appKeyA),
+        reason: 'the first application key in appKeys() order',
+      );
     });
 
-    test('no relay request while no application key is held; connect() sends it with the first host', () async {
-      final store = HostStore(_MemoryBackend());
-      await store.saveRelayKey(_relayKey);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
-      expect(host.requestsOf<RelayRequest>(), isEmpty);
+    test(
+      'no relay request while no application key is held; connect() sends it with the first host',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        await store.saveRelayKey(_relayKey);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+        expect(host.requestsOf<RelayRequest>(), isEmpty);
 
-      // A host added without the controller, as the add-host screen adds one, is connected next.
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      await controller.connect(added.id);
+        // A host added without the controller, as the add-host screen adds one, is connected next.
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        await controller.connect(added.id);
 
-      expect(host.requests.map((r) => r.runtimeType), [RelayRequest, ConnectRequest]);
-      expect(_b64(host.requestsOf<RelayRequest>().single.appKey), _b64(_appKeyA));
-    });
+        expect(host.requests.map((r) => r.runtimeType), [RelayRequest, ConnectRequest]);
+        expect(_b64(host.requestsOf<RelayRequest>().single.appKey), _b64(_appKeyA));
+      },
+    );
 
     test('an error event sets the controller last error code and no host view', () async {
       final store = HostStore(_MemoryBackend());
@@ -414,46 +537,82 @@ void main() {
 
       expect(notified, isTrue, reason: 'listeners are told of the error');
       expect(controller.lastErrorCode, 'HB-RELAY-REFUSED');
-      expect(controller.view(added.id).lastErrorCode, isNull, reason: 'an error event names no host');
-    });
-
-    test('a connect reply with ok false sets that host last error code and throws nothing', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = FakeEngineHost();
-      addTearDown(host.close);
-      host.onRequest = (request) => host.deliver(
-        encode(IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT', detail: 'the search gave up')),
+      expect(
+        controller.view(added.id).lastErrorCode,
+        isNull,
+        reason: 'an error event names no host',
       );
-      final controller = await _started(host, store);
-
-      await controller.connect(added.id);
-
-      expect(controller.view(added.id).lastErrorCode, 'HB-LOOKUP-TIMEOUT');
-      expect(controller.lastErrorCode, isNull, reason: 'the reply names its host, so the controller error stays unset');
     });
 
-    test('a host that timed out and is then reached shows its route, no error, and no second connect', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = FakeEngineHost();
-      addTearDown(host.close);
-      host.onRequest = (request) => host.deliver(
-        encode(IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT', detail: 'the search gave up')),
-      );
-      final controller = await _started(host, store);
-      await controller.connect(added.id);
-      expect(controller.view(added.id).lastErrorCode, 'HB-LOOKUP-TIMEOUT');
+    test(
+      'a connect reply with ok false sets that host last error code and throws nothing',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        host.onRequest = (request) => host.deliver(
+          encode(
+            IpcReply(
+              id: request.id,
+              ok: false,
+              code: 'HB-LOOKUP-TIMEOUT',
+              detail: 'the search gave up',
+            ),
+          ),
+        );
+        final controller = await _started(host, store);
 
-      // The engine keeps the host registered and retrying, so its route arrives with no new connect.
-      host.deliver(encode(const RouteEvent(host: 'Home', route: 'direct')));
-      await pumpEventQueue();
-      await controller.connect(added.id);
+        await controller.connect(added.id);
 
-      expect(controller.view(added.id).route, 'direct');
-      expect(controller.view(added.id).lastErrorCode, isNull, reason: 'a route that is up clears the error');
-      expect(host.requestsOf<ConnectRequest>(), hasLength(1), reason: 'a registered host is not connected twice');
-    });
+        expect(controller.view(added.id).lastErrorCode, 'HB-LOOKUP-TIMEOUT');
+        expect(
+          controller.lastErrorCode,
+          isNull,
+          reason: 'the reply names its host, so the controller error stays unset',
+        );
+      },
+    );
+
+    test(
+      'a host that timed out and is then reached shows its route, no error, and no second connect',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        host.onRequest = (request) => host.deliver(
+          encode(
+            IpcReply(
+              id: request.id,
+              ok: false,
+              code: 'HB-LOOKUP-TIMEOUT',
+              detail: 'the search gave up',
+            ),
+          ),
+        );
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        expect(controller.view(added.id).lastErrorCode, 'HB-LOOKUP-TIMEOUT');
+
+        // The engine keeps the host registered and retrying, so its route arrives with no new connect.
+        host.deliver(encode(const RouteEvent(host: 'Home', route: 'direct')));
+        await pumpEventQueue();
+        await controller.connect(added.id);
+
+        expect(controller.view(added.id).route, 'direct');
+        expect(
+          controller.view(added.id).lastErrorCode,
+          isNull,
+          reason: 'a route that is up clears the error',
+        );
+        expect(
+          host.requestsOf<ConnectRequest>(),
+          hasLength(1),
+          reason: 'a registered host is not connected twice',
+        );
+      },
+    );
 
     test('a route that goes down to no session leaves the host with no route', () async {
       final store = HostStore(_MemoryBackend());
@@ -484,7 +643,11 @@ void main() {
       host.deliver(encode(const SessionEvent(host: 'Home', up: false)));
       await pumpEventQueue();
 
-      expect(controller.view(added.id).route, 'looking', reason: 'a search runs, so the badge stays');
+      expect(
+        controller.view(added.id).route,
+        'looking',
+        reason: 'a search runs, so the badge stays',
+      );
     });
 
     test('a route looking that arrives after a session down event is shown', () async {
@@ -504,20 +667,23 @@ void main() {
       expect(controller.view(added.id).route, 'looking');
     });
 
-    test('a session that goes down while the route is unreachable leaves the route unreachable', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
+    test(
+      'a session that goes down while the route is unreachable leaves the route unreachable',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
 
-      host.deliver(encode(const RouteEvent(host: 'Home', route: 'unreachable')));
-      await pumpEventQueue();
-      host.deliver(encode(const SessionEvent(host: 'Home', up: false)));
-      await pumpEventQueue();
+        host.deliver(encode(const RouteEvent(host: 'Home', route: 'unreachable')));
+        await pumpEventQueue();
+        host.deliver(encode(const SessionEvent(host: 'Home', up: false)));
+        await pumpEventQueue();
 
-      expect(controller.view(added.id).route, 'unreachable');
-    });
+        expect(controller.view(added.id).route, 'unreachable');
+      },
+    );
 
     test('connect() rethrows a StateError when the engine is not running', () async {
       final store = HostStore(_MemoryBackend());
@@ -546,39 +712,46 @@ void main() {
 
       await controller.connect(added.id);
 
-      expect(host.requestsOf<ConnectRequest>(), hasLength(2), reason: 'a restarted engine has no registration');
+      expect(
+        host.requestsOf<ConnectRequest>(),
+        hasLength(2),
+        reason: 'a restarted engine has no registration',
+      );
       expect(host.calls, ['start', 'stop', 'start']);
     });
 
-    test('a connect reply with ok true applies its route, services and ports as the events do', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = FakeEngineHost();
-      addTearDown(host.close);
-      host.onRequest = (request) => host.deliver(
-        encode(
-          IpcReply(
-            id: request.id,
-            ok: true,
-            route: 'lan',
-            services: const [ServiceEntry(name: 'ssh', kind: 3)],
-            ports: const [PortBinding(service: 'ssh', port: 2222)],
+    test(
+      'a connect reply with ok true applies its route, services and ports as the events do',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        host.onRequest = (request) => host.deliver(
+          encode(
+            IpcReply(
+              id: request.id,
+              ok: true,
+              route: 'lan',
+              services: const [ServiceEntry(name: 'ssh', kind: 3)],
+              ports: const [PortBinding(service: 'ssh', port: 2222)],
+            ),
           ),
-        ),
-      );
-      final controller = await _started(host, store);
+        );
+        final controller = await _started(host, store);
 
-      await controller.connect(added.id);
-      await pumpEventQueue();
+        await controller.connect(added.id);
+        await pumpEventQueue();
 
-      final view = controller.view(added.id);
-      expect(view.route, 'lan');
-      expect(view.services.single.kind, 'tcp');
-      expect(view.services.single.port, 2222);
-      expect(await store.servicesCache(added.id), ['ssh']);
-      expect(await store.serviceKinds(added.id), {'ssh': 3});
-      expect(await store.ports(added.id), {'ssh': 2222});
-    });
+        final view = controller.view(added.id);
+        expect(view.route, 'lan');
+        expect(view.services.single.kind, 'tcp');
+        expect(view.services.single.port, 2222);
+        expect(await store.servicesCache(added.id), ['ssh']);
+        expect(await store.serviceKinds(added.id), {'ssh': 3});
+        expect(await store.ports(added.id), {'ssh': 2222});
+      },
+    );
 
     test('a lan event is saved, and the next connect sends its addresses and port', () async {
       final store = HostStore(_MemoryBackend());
@@ -598,33 +771,86 @@ void main() {
       expect(connect.lan.port, 4433);
     });
 
-    test('reconnect closes a registered host, then connects it with the ports the store holds now', () async {
+    test(
+      'a lan event carries the discovery port: it is saved, and the next connect sends it back',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+
+        host.deliver(
+          encode(
+            const LanEvent(
+              host: 'Home',
+              addresses: ['192.168.1.30'],
+              port: 4433,
+              discoveryPort: 27420,
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        await controller.connect(added.id);
+
+        expect(await store.lanDiscoveryPort(added.id), 27420);
+        final connect = host.requestsOf<ConnectRequest>().single;
+        expect(connect.lan.discoveryPort, 27420);
+      },
+    );
+
+    test('connect sends the discovery port the store holds, and 0 when none is saved', () async {
       final store = HostStore(_MemoryBackend());
       final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      await store.saveLan(added.id, ['192.168.1.20']);
-      await store.saveLanPort(added.id, 4433);
-      await store.savePort(added.id, 'ssh', 2222);
+      await store.saveLanDiscoveryPort(added.id, 27420);
       final host = _answeringHost();
       addTearDown(host.close);
       final controller = await _started(host, store);
+
       await controller.connect(added.id);
-      await store.savePort(added.id, 'ssh', 2233);
-      final sentBefore = host.requests.length;
+      expect(host.requestsOf<ConnectRequest>().single.lan.discoveryPort, 27420);
 
+      await store.saveLanDiscoveryPort(added.id, 0);
       await controller.reconnect(added.id);
-
-      final sent = host.requests.skip(sentBefore).toList();
-      expect(sent.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
-      expect((sent[0] as CloseRequest).host, 'Home', reason: 'the close names the saved host name');
-      final connect = sent[1] as ConnectRequest;
-      expect(connect.host, 'Home');
-      expect(connect.key, _keyA);
-      expect(_b64(connect.appKey), _b64(_appKeyA));
-      expect(connect.lan.addresses, ['192.168.1.20']);
-      expect(connect.lan.port, 4433);
-      expect({for (final port in connect.ports) port.service: port.port}, containsPair('ssh', 2233));
-      expect(connect.bind, '127.0.0.1');
+      expect(host.requestsOf<ConnectRequest>().last.lan.discoveryPort, 0);
     });
+
+    test(
+      'reconnect closes a registered host, then connects it with the ports the store holds now',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        await store.saveLan(added.id, ['192.168.1.20']);
+        await store.saveLanPort(added.id, 4433);
+        await store.savePort(added.id, 'ssh', 2222);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        await store.savePort(added.id, 'ssh', 2233);
+        final sentBefore = host.requests.length;
+
+        await controller.reconnect(added.id);
+
+        final sent = host.requests.skip(sentBefore).toList();
+        expect(sent.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
+        expect(
+          (sent[0] as CloseRequest).host,
+          'Home',
+          reason: 'the close names the saved host name',
+        );
+        final connect = sent[1] as ConnectRequest;
+        expect(connect.host, 'Home');
+        expect(connect.key, _keyA);
+        expect(_b64(connect.appKey), _b64(_appKeyA));
+        expect(connect.lan.addresses, ['192.168.1.20']);
+        expect(connect.lan.port, 4433);
+        expect({
+          for (final port in connect.ports) port.service: port.port,
+        }, containsPair('ssh', 2233));
+        expect(connect.bind, '127.0.0.1');
+      },
+    );
 
     test("reconnect waits for the close's reply before it connects", () async {
       final store = HostStore(_MemoryBackend());
@@ -648,7 +874,10 @@ void main() {
       host.deliver(encode(IpcReply(id: host.requestsOf<CloseRequest>().single.id, ok: true)));
       await reconnecting;
 
-      expect(host.requests.skip(sentBefore).map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
+      expect(host.requests.skip(sentBefore).map((r) => r.runtimeType), [
+        CloseRequest,
+        ConnectRequest,
+      ]);
     });
 
     test('reconnect shows the route, services and ports of the new connect reply, and clears the earlier error', () async {
@@ -657,7 +886,14 @@ void main() {
       final host = FakeEngineHost();
       addTearDown(host.close);
       host.onRequest = (request) => host.deliver(
-        encode(IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT', detail: 'the search gave up')),
+        encode(
+          IpcReply(
+            id: request.id,
+            ok: false,
+            code: 'HB-LOOKUP-TIMEOUT',
+            detail: 'the search gave up',
+          ),
+        ),
       );
       final controller = await _started(host, store);
       await controller.connect(added.id);
@@ -692,29 +928,50 @@ void main() {
       expect(view.services.single.name, 'ssh');
       expect(view.services.single.kind, 'tcp');
       expect(view.services.single.port, 2233);
-      expect(view.lastErrorCode, isNull, reason: 'a connect that succeeds clears the earlier error');
-    });
-
-    test('a host that timed out is closed and connected again, and a connect after that sends nothing', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = FakeEngineHost();
-      addTearDown(host.close);
-      host.onRequest = (request) => host.deliver(
-        encode(IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT', detail: 'the search gave up')),
+      expect(
+        view.lastErrorCode,
+        isNull,
+        reason: 'a connect that succeeds clears the earlier error',
       );
-      final controller = await _started(host, store);
-      await controller.connect(added.id);
-      final sentBefore = host.requests.length;
-      host.onRequest = (request) => host.deliver(encode(IpcReply(id: request.id, ok: true)));
-
-      await controller.reconnect(added.id);
-
-      expect(host.requests.skip(sentBefore).map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
-      final afterReconnect = host.requests.length;
-      await controller.connect(added.id);
-      expect(host.requests, hasLength(afterReconnect), reason: 'the host is registered again after an ok reply');
     });
+
+    test(
+      'a host that timed out is closed and connected again, and a connect after that sends nothing',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        host.onRequest = (request) => host.deliver(
+          encode(
+            IpcReply(
+              id: request.id,
+              ok: false,
+              code: 'HB-LOOKUP-TIMEOUT',
+              detail: 'the search gave up',
+            ),
+          ),
+        );
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        final sentBefore = host.requests.length;
+        host.onRequest = (request) => host.deliver(encode(IpcReply(id: request.id, ok: true)));
+
+        await controller.reconnect(added.id);
+
+        expect(host.requests.skip(sentBefore).map((r) => r.runtimeType), [
+          CloseRequest,
+          ConnectRequest,
+        ]);
+        final afterReconnect = host.requests.length;
+        await controller.connect(added.id);
+        expect(
+          host.requests,
+          hasLength(afterReconnect),
+          reason: 'the host is registered again after an ok reply',
+        );
+      },
+    );
 
     test('reconnect closes a host the engine does not have, then connects it', () async {
       final store = HostStore(_MemoryBackend());
@@ -740,7 +997,14 @@ void main() {
       host.onRequest = (request) {
         if (request is ConnectRequest) {
           host.deliver(
-            encode(IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH', detail: 'the engine versions differ')),
+            encode(
+              IpcReply(
+                id: request.id,
+                ok: false,
+                code: 'HB-VERSION-MISMATCH',
+                detail: 'the engine versions differ',
+              ),
+            ),
           );
         } else {
           host.deliver(encode(IpcReply(id: request.id, ok: true)));
@@ -777,28 +1041,33 @@ void main() {
       final reconnecting = Future<void>.sync(() => controller.reconnect(added.id))..ignore();
       await Future<void>.delayed(Duration.zero);
 
-      expect(
-        host.requests.map((r) => r.runtimeType),
-        [ConnectRequest],
-        reason: 'a close sent while the first connect waits would race it',
-      );
+      expect(host.requests.map((r) => r.runtimeType), [
+        ConnectRequest,
+      ], reason: 'a close sent while the first connect waits would race it');
 
       host.deliver(encode(IpcReply(id: host.requestsOf<ConnectRequest>().single.id, ok: true)));
       await first;
       await reconnecting;
 
-      expect(host.requests.map((r) => r.runtimeType), [ConnectRequest, CloseRequest, ConnectRequest]);
+      expect(host.requests.map((r) => r.runtimeType), [
+        ConnectRequest,
+        CloseRequest,
+        ConnectRequest,
+      ]);
     });
 
-    test('reconnect throws StateError for an id the store does not know, and sends nothing', () async {
-      final store = HostStore(_MemoryBackend());
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
+    test(
+      'reconnect throws StateError for an id the store does not know, and sends nothing',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
 
-      await expectLater(controller.reconnect('no-such-host'), throwsA(isA<StateError>()));
-      expect(host.sent, isEmpty, reason: 'not even a close for the unknown id');
-    });
+        await expectLater(controller.reconnect('no-such-host'), throwsA(isA<StateError>()));
+        expect(host.sent, isEmpty, reason: 'not even a close for the unknown id');
+      },
+    );
 
     test('addTypedKey closes each host that times out, and returns null with the last code when none answers', () async {
       final store = HostStore(_MemoryBackend());
@@ -810,15 +1079,28 @@ void main() {
         encode(
           request is CloseRequest
               ? IpcReply(id: request.id, ok: true)
-              : IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT', detail: 'the search gave up'),
+              : IpcReply(
+                  id: request.id,
+                  ok: false,
+                  code: 'HB-LOOKUP-TIMEOUT',
+                  detail: 'the search gave up',
+                ),
         ),
       );
       final controller = await _started(host, store);
 
       expect(await controller.addTypedKey(_typedKey), isNull);
 
-      expect(host.requests.map((r) => r.runtimeType), [ConnectRequest, CloseRequest, ConnectRequest, CloseRequest]);
-      expect((await store.hosts()).map((h) => h.name), ['Office', 'Garage'], reason: 'nothing is added');
+      expect(host.requests.map((r) => r.runtimeType), [
+        ConnectRequest,
+        CloseRequest,
+        ConnectRequest,
+        CloseRequest,
+      ]);
+      expect((await store.hosts()).map((h) => h.name), [
+        'Office',
+        'Garage',
+      ], reason: 'nothing is added');
       expect(controller.lastErrorCode, 'HB-LOOKUP-TIMEOUT');
     });
 
@@ -832,14 +1114,22 @@ void main() {
         encode(
           request is CloseRequest
               ? IpcReply(id: request.id, ok: true)
-              : IpcReply(id: request.id, ok: false, code: 'HB-KEY-INVALID', detail: 'the key is not valid'),
+              : IpcReply(
+                  id: request.id,
+                  ok: false,
+                  code: 'HB-KEY-INVALID',
+                  detail: 'the key is not valid',
+                ),
         ),
       );
       final controller = await _started(host, store);
 
       expect(await controller.addTypedKey(_typedKey), isNull);
 
-      expect(host.requests.map((r) => r.runtimeType), [ConnectRequest, CloseRequest], reason: 'the next key is not tried');
+      expect(host.requests.map((r) => r.runtimeType), [
+        ConnectRequest,
+        CloseRequest,
+      ], reason: 'the next key is not tried');
       expect(controller.lastErrorCode, 'HB-KEY-INVALID');
     });
 
@@ -876,10 +1166,17 @@ void main() {
       // The engine reports the host's LAN addresses when its search finds the host, before the connect reply.
       host.onRequest = (request) {
         if (request is ConnectRequest) {
-          host.deliver(encode(LanEvent(host: request.host, addresses: const ['192.168.1.30'], port: 4433)));
+          host.deliver(
+            encode(LanEvent(host: request.host, addresses: const ['192.168.1.30'], port: 4433)),
+          );
           host.deliver(
             encode(
-              IpcReply(id: request.id, ok: true, route: 'lan', services: const [ServiceEntry(name: 'ssh', kind: 3)]),
+              IpcReply(
+                id: request.id,
+                ok: true,
+                route: 'lan',
+                services: const [ServiceEntry(name: 'ssh', kind: 3)],
+              ),
             ),
           );
         } else {
@@ -896,6 +1193,46 @@ void main() {
       expect(await store.lanPort(id), 4433);
     });
 
+    test('a discovery port reported before the connect reply is saved for the host that addTypedKey adds', () async {
+      final store = HostStore(_MemoryBackend());
+      await store.addHost(name: 'Office', key: _keyA, appKey: _appKeyA);
+      final host = FakeEngineHost();
+      addTearDown(host.close);
+      host.onRequest = (request) {
+        if (request is ConnectRequest) {
+          host.deliver(
+            encode(
+              LanEvent(
+                host: request.host,
+                addresses: const ['192.168.1.30'],
+                port: 4433,
+                discoveryPort: 27420,
+              ),
+            ),
+          );
+          host.deliver(
+            encode(
+              IpcReply(
+                id: request.id,
+                ok: true,
+                route: 'lan',
+                services: const [ServiceEntry(name: 'ssh', kind: 3)],
+              ),
+            ),
+          );
+        } else {
+          host.deliver(encode(IpcReply(id: request.id, ok: true)));
+        }
+      };
+      final controller = await _started(host, store);
+
+      final id = await controller.addTypedKey(_typedKey);
+      await pumpEventQueue();
+
+      expect(id, isNotNull);
+      expect(await store.lanDiscoveryPort(id!), 27420);
+    });
+
     test('a relay key saved after start() is sent before the first typed connect', () async {
       final store = HostStore(_MemoryBackend());
       await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
@@ -907,11 +1244,10 @@ void main() {
       await store.saveRelayKey(_relayKey);
       await controller.addTypedKey(_typedKey);
 
-      expect(
-        host.requests.map((r) => r.runtimeType),
-        [RelayRequest, ConnectRequest],
-        reason: 'the relay key must be in place before the dial, which a host behind a NAT needs',
-      );
+      expect(host.requests.map((r) => r.runtimeType), [
+        RelayRequest,
+        ConnectRequest,
+      ], reason: 'the relay key must be in place before the dial, which a host behind a NAT needs');
     });
 
     test('two addTypedKey calls at once run one after the other', () async {
@@ -940,10 +1276,17 @@ void main() {
       expect(ids[0], isNotNull);
       expect(ids[1], isNotNull);
       expect(ids[1], isNot(ids[0]), reason: 'each call adds its own host');
-      expect([for (final connect in host.requestsOf<ConnectRequest>()) connect.host], ['Host', 'Host 2']);
+      expect(
+        [for (final connect in host.requestsOf<ConnectRequest>()) connect.host],
+        ['Host', 'Host 2'],
+      );
       expect([for (final h in await store.hosts()) h.name], ['Office', 'Host', 'Host 2']);
-      expect(await store.lanAddresses(ids[0]!), ['10.0.0.1'], reason: 'the first call keeps its own LAN event');
-      expect(await store.lanAddresses(ids[1]!), ['10.0.0.2'], reason: 'the second call keeps its own LAN event');
+      expect(await store.lanAddresses(ids[0]!), [
+        '10.0.0.1',
+      ], reason: 'the first call keeps its own LAN event');
+      expect(await store.lanAddresses(ids[1]!), [
+        '10.0.0.2',
+      ], reason: 'the second call keeps its own LAN event');
     });
 
     test('a failed addTypedKey does not stop the next one', () async {
@@ -980,7 +1323,11 @@ void main() {
 
       await Future.wait([controller.connect(a.id), controller.connect(b.id)]);
 
-      expect(host.requestsOf<RelayRequest>(), hasLength(1), reason: 'one relay request per engine start');
+      expect(
+        host.requestsOf<RelayRequest>(),
+        hasLength(1),
+        reason: 'one relay request per engine start',
+      );
     });
 
     test('the relay request is sent again after a desync', () async {
@@ -997,10 +1344,12 @@ void main() {
       await pumpEventQueue();
       await controller.connect(added.id);
 
-      expect(
-        host.requests.map((r) => r.runtimeType),
-        [RelayRequest, ConnectRequest, RelayRequest, ConnectRequest],
-      );
+      expect(host.requests.map((r) => r.runtimeType), [
+        RelayRequest,
+        ConnectRequest,
+        RelayRequest,
+        ConnectRequest,
+      ]);
     });
 
     test('a crash after a desync restart restarts the engine: the client restart renews the crash listener', () async {
@@ -1020,7 +1369,13 @@ void main() {
       host.crash();
       await pumpEventQueue();
 
-      expect(host.calls, ['start', 'stop', 'start', 'stop', 'start'], reason: 'the crash listener is on the new worklet');
+      expect(host.calls, [
+        'start',
+        'stop',
+        'start',
+        'stop',
+        'start',
+      ], reason: 'the crash listener is on the new worklet');
     });
 
     test('a crash restarts the engine', () async {
@@ -1046,7 +1401,11 @@ void main() {
       await pumpEventQueue();
       await controller.connect(added.id);
 
-      expect(host.requestsOf<ConnectRequest>(), hasLength(2), reason: 'a restarted engine has no registration');
+      expect(
+        host.requestsOf<ConnectRequest>(),
+        hasLength(2),
+        reason: 'a restarted engine has no registration',
+      );
     });
 
     test('after a crash the relay request is sent again', () async {
@@ -1056,13 +1415,21 @@ void main() {
       final host = _answeringHost();
       addTearDown(host.close);
       final controller = await _started(host, store);
-      expect(host.requestsOf<RelayRequest>(), hasLength(1), reason: 'start() sends the relay request');
+      expect(
+        host.requestsOf<RelayRequest>(),
+        hasLength(1),
+        reason: 'start() sends the relay request',
+      );
 
       host.crash();
       await pumpEventQueue();
       await controller.connect(added.id);
 
-      expect(host.requestsOf<RelayRequest>(), hasLength(2), reason: 'a restarted engine has no relay');
+      expect(
+        host.requestsOf<RelayRequest>(),
+        hasLength(2),
+        reason: 'a restarted engine has no relay',
+      );
     });
 
     test('a crash clears the route the host had', () async {
@@ -1149,12 +1516,22 @@ void main() {
       await controller.restartEngine();
       expect(host.calls, ['start', 'stop', 'start']);
       await controller.connect(added.id);
-      expect(host.requestsOf<ConnectRequest>(), hasLength(2), reason: 'a restarted engine has no registration');
+      expect(
+        host.requestsOf<ConnectRequest>(),
+        hasLength(2),
+        reason: 'a restarted engine has no registration',
+      );
 
       host.crash();
       await pumpEventQueue();
 
-      expect(host.calls, ['start', 'stop', 'start', 'stop', 'start'], reason: 'the crash listener is on the new worklet');
+      expect(host.calls, [
+        'start',
+        'stop',
+        'start',
+        'stop',
+        'start',
+      ], reason: 'the crash listener is on the new worklet');
     });
 
     test('two restartEngine() calls at once run one restart', () async {
@@ -1184,6 +1561,25 @@ void main() {
       expect(host.calls, isEmpty);
     });
 
+    test('engineClient throws StateError before start(), then is the same client after a restart', () async {
+      final host = _answeringHost();
+      addTearDown(host.close);
+      final controller = AppController(host, HostStore(_MemoryBackend()));
+      addTearDown(controller.dispose);
+
+      expect(() => controller.engineClient, throwsStateError);
+      expect(host.calls, isEmpty, reason: 'the getter starts nothing');
+
+      await controller.start();
+      final client = controller.engineClient;
+      expect(client, isA<EngineClient>());
+
+      await controller.restartEngine();
+
+      expect(host.calls, ['start', 'stop', 'start'], reason: 'the restart ran');
+      expect(identical(controller.engineClient, client), isTrue, reason: 'a restart keeps the client');
+    });
+
     test('dispose() stops listening: a crash after it does not restart the engine', () async {
       final host = _answeringHost();
       addTearDown(host.close);
@@ -1200,7 +1596,11 @@ void main() {
       host.crash();
       await pumpEventQueue();
 
-      expect(host.calls, ['start', 'stop', 'start'], reason: 'the disposed controller no longer listens');
+      expect(host.calls, [
+        'start',
+        'stop',
+        'start',
+      ], reason: 'the disposed controller no longer listens');
     });
 
     test('dispose() while a restart is in flight does not throw', () async {
@@ -1237,24 +1637,32 @@ void main() {
       expect(await store.relayKey(), _relayTypedNormalized);
       final relay = host.requestsOf<RelayRequest>().single;
       expect(relay.key, _relayTypedNormalized);
-      expect(_b64(relay.appKey), _b64(_appKeyA), reason: 'the first application key in appKeys() order');
+      expect(
+        _b64(relay.appKey),
+        _b64(_appKeyA),
+        reason: 'the first application key in appKeys() order',
+      );
     });
 
-    test('setRelayKey() sends relay again when one was already sent since the engine started', () async {
-      final store = HostStore(_MemoryBackend());
-      await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      await store.saveRelayKey(_relayKey);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
+    test(
+      'setRelayKey() sends relay again when one was already sent since the engine started',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        await store.saveRelayKey(_relayKey);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
 
-      await controller.setRelayKey(_relayTyped);
+        await controller.setRelayKey(_relayTyped);
 
-      expect([for (final relay in host.requestsOf<RelayRequest>()) relay.key], [
-        _relayKey,
-        _relayTypedNormalized,
-      ], reason: 'start() sent the stored key, and the new key goes after it');
-    });
+        expect(
+          [for (final relay in host.requestsOf<RelayRequest>()) relay.key],
+          [_relayKey, _relayTypedNormalized],
+          reason: 'start() sent the stored key, and the new key goes after it',
+        );
+      },
+    );
 
     test('setRelayKey() with null, empty or blank text clears the stored key and sends an empty relay with a zero application key', () async {
       for (final blank in <String?>[null, '', '   ']) {
@@ -1408,57 +1816,74 @@ void main() {
 
       final connecting = controller.connect(added.id);
       await pumpEventQueue();
-      expect(heldId, isNotNull, reason: 'the relay request of the connect is on the wire and unanswered');
+      expect(
+        heldId,
+        isNotNull,
+        reason: 'the relay request of the connect is on the wire and unanswered',
+      );
       final saving = controller.setRelayKey(_relayTyped);
       await pumpEventQueue();
-      expect(host.requestsOf<RelayRequest>(), hasLength(1), reason: 'the new key waits for the request in flight');
+      expect(
+        host.requestsOf<RelayRequest>(),
+        hasLength(1),
+        reason: 'the new key waits for the request in flight',
+      );
 
       host.deliver(encode(IpcReply(id: heldId!, ok: true)));
       await connecting;
       await saving;
 
-      expect([for (final relay in host.requestsOf<RelayRequest>()) relay.key], [_relayKey, _relayTypedNormalized]);
+      expect(
+        [for (final relay in host.requestsOf<RelayRequest>()) relay.key],
+        [_relayKey, _relayTypedNormalized],
+      );
     });
 
-    test('setShared(true) on a connected host closes it, then connects it again with bind 0.0.0.0', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
-      await controller.connect(added.id);
-      host.sent.clear();
+    test(
+      'setShared(true) on a connected host closes it, then connects it again with bind 0.0.0.0',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        host.sent.clear();
 
-      await controller.setShared(added.id, true);
+        await controller.setShared(added.id, true);
 
-      expect(await store.shared(added.id), isTrue);
-      // The engine gives a connect for a host it already has HB-USAGE (spec/ipc.md), so: close, then connect.
-      expect(host.requests.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
-      expect((host.requests[0] as CloseRequest).host, 'Home');
-      final connect = host.requests[1] as ConnectRequest;
-      expect(connect.host, 'Home');
-      expect(connect.key, _keyA);
-      expect(_b64(connect.appKey), _b64(_appKeyA));
-      expect(connect.bind, '0.0.0.0');
-    });
+        expect(await store.shared(added.id), isTrue);
+        // The engine gives a connect for a host it already has HB-USAGE (spec/ipc.md), so: close, then connect.
+        expect(host.requests.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
+        expect((host.requests[0] as CloseRequest).host, 'Home');
+        final connect = host.requests[1] as ConnectRequest;
+        expect(connect.host, 'Home');
+        expect(connect.key, _keyA);
+        expect(_b64(connect.appKey), _b64(_appKeyA));
+        expect(connect.bind, '0.0.0.0');
+      },
+    );
 
-    test('setShared(false) on a shared host closes it, then connects it again with bind 127.0.0.1', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      await store.saveShared(added.id, true);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
-      await controller.connect(added.id);
-      host.sent.clear();
+    test(
+      'setShared(false) on a shared host closes it, then connects it again with bind 127.0.0.1',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        await store.saveShared(added.id, true);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        host.sent.clear();
 
-      await controller.setShared(added.id, false);
+        await controller.setShared(added.id, false);
 
-      expect(await store.shared(added.id), isFalse);
-      expect(host.requests.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
-      expect((host.requests[0] as CloseRequest).host, 'Home');
-      expect((host.requests[1] as ConnectRequest).bind, '127.0.0.1');
-    });
+        expect(await store.shared(added.id), isFalse);
+        expect(host.requests.map((r) => r.runtimeType), [CloseRequest, ConnectRequest]);
+        expect((host.requests[0] as CloseRequest).host, 'Home');
+        expect((host.requests[1] as ConnectRequest).bind, '127.0.0.1');
+      },
+    );
 
     test('setShared() on a host that is not connected only stores the setting; the next connect uses it', () async {
       final store = HostStore(_MemoryBackend());
@@ -1470,7 +1895,11 @@ void main() {
       await controller.setShared(added.id, true);
 
       expect(await store.shared(added.id), isTrue);
-      expect(host.requests, isEmpty, reason: 'nothing is registered with the engine, so nothing to rebind');
+      expect(
+        host.requests,
+        isEmpty,
+        reason: 'nothing is registered with the engine, so nothing to rebind',
+      );
 
       await controller.connect(added.id);
 
@@ -1489,10 +1918,10 @@ void main() {
       await controller.connect(shared.id);
       await controller.connect(private.id);
 
-      expect({for (final connect in host.requestsOf<ConnectRequest>()) connect.host: connect.bind}, {
-        'Home': '0.0.0.0',
-        'Office': '127.0.0.1',
-      });
+      expect(
+        {for (final connect in host.requestsOf<ConnectRequest>()) connect.host: connect.bind},
+        {'Home': '0.0.0.0', 'Office': '127.0.0.1'},
+      );
     });
 
     test('setShared() for a host that is not stored throws StateError and sends nothing', () async {
@@ -1513,61 +1942,88 @@ void main() {
       expect(host.requests, isEmpty);
     });
 
-    test('setShared() waits for a connect in progress, then connects again with the new setting', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      await store.saveShared(added.id, true);
-      final host = FakeEngineHost();
-      addTearDown(host.close);
-      // The engine does not answer the first connect until the test says so; it answers the rest at once.
-      var holdFirstConnect = true;
-      int? heldId;
-      host.onRequest = (request) {
-        if (request is ConnectRequest && holdFirstConnect) {
-          holdFirstConnect = false;
-          heldId = request.id;
-          return;
-        }
-        host.deliver(encode(IpcReply(id: request.id, ok: true)));
-      };
-      final controller = await _started(host, store);
+    test(
+      'setShared() waits for a connect in progress, then connects again with the new setting',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        await store.saveShared(added.id, true);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        // The engine does not answer the first connect until the test says so; it answers the rest at once.
+        var holdFirstConnect = true;
+        int? heldId;
+        host.onRequest = (request) {
+          if (request is ConnectRequest && holdFirstConnect) {
+            holdFirstConnect = false;
+            heldId = request.id;
+            return;
+          }
+          host.deliver(encode(IpcReply(id: request.id, ok: true)));
+        };
+        final controller = await _started(host, store);
 
-      final connecting = controller.connect(added.id);
-      await pumpEventQueue();
-      expect(heldId, isNotNull, reason: 'the first connect, with bind 0.0.0.0, is on the wire and unanswered');
-      final turningOff = controller.setShared(added.id, false);
-      await pumpEventQueue();
-      // A close now would leave the connect in progress to finish after it, and bind 0.0.0.0 against the setting.
-      expect(host.requestsOf<CloseRequest>(), isEmpty, reason: 'the host is not closed under its connect');
+        final connecting = controller.connect(added.id);
+        await pumpEventQueue();
+        expect(
+          heldId,
+          isNotNull,
+          reason: 'the first connect, with bind 0.0.0.0, is on the wire and unanswered',
+        );
+        final turningOff = controller.setShared(added.id, false);
+        await pumpEventQueue();
+        // A close now would leave the connect in progress to finish after it, and bind 0.0.0.0 against the setting.
+        expect(
+          host.requestsOf<CloseRequest>(),
+          isEmpty,
+          reason: 'the host is not closed under its connect',
+        );
 
-      host.deliver(encode(IpcReply(id: heldId!, ok: true)));
-      await connecting;
-      await turningOff;
+        host.deliver(encode(IpcReply(id: heldId!, ok: true)));
+        await connecting;
+        await turningOff;
 
-      expect(host.requests.map((r) => r.runtimeType), [ConnectRequest, CloseRequest, ConnectRequest]);
-      expect([for (final connect in host.requestsOf<ConnectRequest>()) connect.bind], ['0.0.0.0', '127.0.0.1']);
-    });
+        expect(host.requests.map((r) => r.runtimeType), [
+          ConnectRequest,
+          CloseRequest,
+          ConnectRequest,
+        ]);
+        expect(
+          [for (final connect in host.requestsOf<ConnectRequest>()) connect.bind],
+          ['0.0.0.0', '127.0.0.1'],
+        );
+      },
+    );
 
-    test('two setShared() calls at once run one after the other, and the last one decides the bind', () async {
-      final store = HostStore(_MemoryBackend());
-      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
-      final host = _answeringHost();
-      addTearDown(host.close);
-      final controller = await _started(host, store);
-      await controller.connect(added.id);
-      host.sent.clear();
+    test(
+      'two setShared() calls at once run one after the other, and the last one decides the bind',
+      () async {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+        final host = _answeringHost();
+        addTearDown(host.close);
+        final controller = await _started(host, store);
+        await controller.connect(added.id);
+        host.sent.clear();
 
-      await Future.wait([controller.setShared(added.id, true), controller.setShared(added.id, false)]);
+        await Future.wait([
+          controller.setShared(added.id, true),
+          controller.setShared(added.id, false),
+        ]);
 
-      expect(host.requests.map((r) => r.runtimeType), [
-        CloseRequest,
-        ConnectRequest,
-        CloseRequest,
-        ConnectRequest,
-      ]);
-      expect([for (final connect in host.requestsOf<ConnectRequest>()) connect.bind], ['0.0.0.0', '127.0.0.1']);
-      expect(await store.shared(added.id), isFalse);
-    });
+        expect(host.requests.map((r) => r.runtimeType), [
+          CloseRequest,
+          ConnectRequest,
+          CloseRequest,
+          ConnectRequest,
+        ]);
+        expect(
+          [for (final connect in host.requestsOf<ConnectRequest>()) connect.bind],
+          ['0.0.0.0', '127.0.0.1'],
+        );
+        expect(await store.shared(added.id), isFalse);
+      },
+    );
 
     test('a setShared() whose connect throws leaves the host unregistered, so the next connect sends the new bind', () async {
       final store = HostStore(_MemoryBackend());
@@ -1599,7 +2055,11 @@ void main() {
       host.sent.clear();
       await controller.connect(added.id);
 
-      expect(host.requestsOf<ConnectRequest>().single.bind, '0.0.0.0', reason: 'the host was closed, so it is connected again');
+      expect(
+        host.requestsOf<ConnectRequest>().single.bind,
+        '0.0.0.0',
+        reason: 'the host was closed, so it is connected again',
+      );
     });
 
     test('status() sends one StatusRequest for the host name, and returns the route and NAT view of the status event', () async {
@@ -1630,7 +2090,14 @@ void main() {
       addTearDown(host.close);
       // The engine answers a status request for a host that is not connected with ok false and HB-USAGE.
       host.onRequest = (request) => host.deliver(
-        encode(IpcReply(id: request.id, ok: false, code: 'HB-USAGE', detail: 'the host is not connected')),
+        encode(
+          IpcReply(
+            id: request.id,
+            ok: false,
+            code: 'HB-USAGE',
+            detail: 'the host is not connected',
+          ),
+        ),
       );
       final controller = await _started(host, store);
 
@@ -1639,7 +2106,11 @@ void main() {
       expect(status.route, '');
       expect(status.nat, isNull);
       expect(controller.view(added.id).route, '');
-      expect(controller.view(added.id).lastErrorCode, isNull, reason: 'a status query is not an error of the host');
+      expect(
+        controller.view(added.id).lastErrorCode,
+        isNull,
+        reason: 'a status query is not an error of the host',
+      );
     });
 
     test('a status event with no session up sets the route to "" and returns it', () async {
@@ -1660,7 +2131,11 @@ void main() {
       await pumpEventQueue();
 
       expect(status.route, '');
-      expect(status.nat?.host, '203.0.113.7', reason: 'the engine sends its NAT view with every status event');
+      expect(
+        status.nat?.host,
+        '203.0.113.7',
+        reason: 'the engine sends its NAT view with every status event',
+      );
       expect(controller.view(added.id).route, '', reason: 'the host view agrees with the status');
     });
 

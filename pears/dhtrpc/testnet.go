@@ -3,7 +3,6 @@ package dhtrpc
 import (
 	"context"
 	"net"
-	"testing"
 	"time"
 )
 
@@ -14,9 +13,17 @@ type Testnet struct {
 	Nodes     []*Node
 }
 
+// testTB is the part of testing.TB that the test helpers use. It is declared here so that the production
+// binary does not import testing; *testing.T and *testing.B satisfy it.
+type testTB interface {
+	Helper()
+	Cleanup(func())
+	Fatalf(format string, args ...any)
+}
+
 // NewTestnet starts size nodes and waits until each is ready. t.Cleanup closes them. Each node is
 // persistent and starts after the one before it is ready, so every node's table holds the others.
-func NewTestnet(t testing.TB, size int) *Testnet {
+func NewTestnet(t testTB, size int) *Testnet {
 	t.Helper()
 	tn := &Testnet{}
 	ephemeral := false

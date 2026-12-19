@@ -76,6 +76,120 @@
     "hex": "010300010b3230332e302e3131332e35fdfd00"
   },
   {
+    "name": "handshake-lan-discovery",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 34,
+      "services": [
+        {
+          "name": "ssh",
+          "kind": 3,
+          "port": 22,
+          "origins": []
+        }
+      ],
+      "lan": {
+        "addresses": [
+          "192.0.2.10",
+          "198.51.100.7"
+        ],
+        "port": 65535,
+        "discoveryPort": 27420
+      }
+    },
+    "hex": "01220103737368031600020a3139322e302e322e31300c3139382e35312e3130302e37fdfffffd1c6b"
+  },
+  {
+    "name": "handshake-lan-discovery",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 39,
+      "services": [
+        {
+          "name": "wiki",
+          "kind": 1,
+          "port": 443,
+          "origins": [
+            "https://wiki.example.com"
+          ]
+        }
+      ],
+      "lan": {
+        "addresses": [
+          "203.0.113.5"
+        ],
+        "port": 253,
+        "discoveryPort": 65536
+      }
+    },
+    "hex": "0127010477696b6901fdbb01011868747470733a2f2f77696b692e6578616d706c652e636f6d010b3230332e302e3131332e35fdfd00fe00000100"
+  },
+  {
+    "name": "handshake-lan-discovery",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 36,
+      "services": []
+    },
+    "hex": "012400"
+  },
+  {
+    "name": "handshake-relayed",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 69,
+      "services": [
+        {
+          "name": "ssh",
+          "kind": 3,
+          "port": 22,
+          "origins": []
+        }
+      ]
+    },
+    "hex": "01450103737368031600"
+  },
+  {
+    "name": "handshake-relayed",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 103,
+      "services": [
+        {
+          "name": "wiki",
+          "kind": 1,
+          "port": 443,
+          "origins": [
+            "https://wiki.example.com"
+          ]
+        }
+      ],
+      "lan": {
+        "addresses": [
+          "203.0.113.5"
+        ],
+        "port": 253,
+        "discoveryPort": 65536
+      }
+    },
+    "hex": "0167010477696b6901fdbb01011868747470733a2f2f77696b692e6578616d706c652e636f6d010b3230332e302e3131332e35fdfd00fe00000100"
+  },
+  {
+    "name": "handshake-relayed",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 101,
+      "services": []
+    },
+    "hex": "016500"
+  },
+  {
     "name": "open",
     "index": 0,
     "value": {
@@ -354,6 +468,18 @@
     "index": null,
     "hex": "01000103737368051600",
     "error": "unknown kind"
+  },
+  {
+    "name": "handshake-lan-discovery",
+    "index": null,
+    "hex": "012200010b3230332e302e3131332e35fdfd00",
+    "error": "truncated"
+  },
+  {
+    "name": "handshake-lan-discovery",
+    "index": null,
+    "hex": "010200010b3230332e302e3131332e35fdfd00fd1c6b",
+    "error": "trailing bytes"
   },
   {
     "name": "data",

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Collects the license texts that a host or relay release archive must carry into <outdir>/licenses/.
 #
-# Usage: scripts/collect-licenses.sh <outdir>      (run from anywhere; it cds to the repo root)
+# Usage: scripts/collect-licenses.sh [--vendored] <outdir>      (run from anywhere; it cds to the repo root)
 #
 # The archive build (scripts/release-build.sh, HoleBridge-9co.1) must call this once per release,
 # after go build, with the directory it packs the archives from, and pack <outdir>/licenses/ into
 # every archive next to LICENSE and THIRD_PARTY_NOTICES.md.
+#
+# --vendored reads every ported library from packaging/licenses/, and needs neither node nor
+# app/engine/node_modules. The Docker image build uses it (packaging/docker/Dockerfile). Without it, the
+# npm ports are read from app/engine/node_modules, and each must be byte-identical to its vendored copy,
+# so the release build fails when a vendored copy is stale.
 #
 # Collects, from the Go toolchain and module cache (go mod download fills the cache if needed):
 #   licenses/go-stdlib/            LICENSE and PATENTS of the Go standard library ($GOROOT)
@@ -15,16 +20,21 @@
 #
 #   licenses/ports/<library>/      LICENSE (and NOTICE) of each upstream library whose code is ported
 #                                  into the host binary (THIRD_PARTY_NOTICES.md, "Ported code"; the
-#                                  PORTS list below). The npm ports are read from app/engine/node_modules,
-#                                  which git ignores, so run "npm ci" in app/engine first. The others are
-#                                  vendored under packaging/licenses/<library>/.
+#                                  PORTS list below). Every port is vendored under packaging/licenses/<library>/.
+#                                  The npm ports are read from app/engine/node_modules by default, which git
+#                                  ignores, so run "npm ci" in app/engine first.
 #
-# The script fails, naming the library, when a text is missing or an installed npm port is not the
-# version PORTS pins.
+# The script fails, naming the library, when a text is missing, when an installed npm port is not the
+# version PORTS pins, or when an npm port's text differs from its vendored copy (default mode only).
 set -euo pipefail
 
+vendored=0
+if [ "${1:-}" = --vendored ]; then
+  vendored=1
+  shift
+fi
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
-  echo "usage: scripts/collect-licenses.sh <outdir>" >&2
+  echo "usage: scripts/collect-licenses.sh [--vendored] <outdir>" >&2
   exit 2
 fi
 
@@ -73,11 +83,13 @@ libudx-win-filter ae8bff7 vendored
 
 # copy_port <library> <version> <npm|vendored>: copies the LICENSE, NOTICE and PATENTS files of one
 # ported library into <outdir>/licenses/ports/<library>/. Fails, naming the library, when its LICENSE
-# is missing, or when an npm library is not installed at the pinned version.
+# is missing, when an npm library is not installed at the pinned version, or (default mode) when the
+# npm library's LICENSE differs from its vendored copy. With --vendored every library is read from
+# packaging/licenses/, so no npm library is needed.
 copy_port() {
   local name="$1" version="$2" kind="$3" src dst installed f
   dst="$out/ports/$name"
-  if [ "$kind" = vendored ]; then
+  if [ "$kind" = vendored ] || [ "$vendored" -eq 1 ]; then
     src="packaging/licenses/$name"
   else
     src="app/engine/node_modules/$name"
@@ -88,6 +100,10 @@ copy_port() {
     installed="$(PKG_JSON="$PWD/$src/package.json" node -p 'require(process.env.PKG_JSON).version' < /dev/null 2>/dev/null || true)"
     if [ "$installed" != "$version" ]; then
       echo "collect-licenses: $name is installed at '${installed:-no readable version}' in $src, but THIRD_PARTY_NOTICES.md pins $version" >&2
+      exit 1
+    fi
+    if [ -s "$src/LICENSE" ] && ! cmp -s "$src/LICENSE" "packaging/licenses/$name/LICENSE"; then
+      echo "collect-licenses: the vendored license text of $name differs from $src/LICENSE; copy it again into packaging/licenses/$name" >&2
       exit 1
     fi
   fi

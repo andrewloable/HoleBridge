@@ -16,18 +16,24 @@ function listen(server, port, host) {
   })
 }
 
-// closeEntry stops a listener and destroys the sockets it accepted. The server closes only when every
-// connection has closed, so the sockets go first.
-function closeEntry(entry) {
+// closeEntry stops a listener: its server stops accepting, and the returned promise resolves once the server
+// has closed, which is when every connection has closed. Without keep, the sockets it accepted are destroyed
+// first. With keep (a service that set() removed), they stay open and keep carrying bytes: the server still
+// closes, but closeEntry does not wait for it while sockets remain.
+function closeEntry(entry, keep = false) {
   entry.closing = true
-  for (const socket of [...entry.sockets]) socket.destroy()
-  return new Promise((resolve) => entry.server.close(() => resolve()))
+  if (!keep) for (const socket of [...entry.sockets]) socket.destroy()
+  return new Promise((resolve) => {
+    entry.server.close(() => resolve())
+    if (keep && entry.sockets.size > 0) resolve()
+  })
 }
 
 class Listeners {
   #open
   #host
   #entries = new Map() // service name -> { server, port, remembered, sockets, closing }
+  #kept = new Set() // open sockets of removed services, which close() still destroys
   #handlers = new Map() // event name -> [fn]
   #queue = Promise.resolve()
 
@@ -52,8 +58,9 @@ class Listeners {
   }
 
   // set(services, remembered) makes the listeners match services: a listener for each service that is not
-  // udp, and the listeners of services no longer listed are closed. services is [{ name, kind, port }];
-  // remembered is { [name]: port }. Resolves to { [name]: boundPort } for those services.
+  // udp, and the listeners of services no longer listed are closed, while their open connections stay open
+  // until they close. services is [{ name, kind, port }]; remembered is { [name]: port }. Resolves to
+  // { [name]: boundPort } for those services.
   async set(services, remembered = {}) {
     return this.#serial(() => this.#apply(services, remembered))
   }
@@ -64,10 +71,12 @@ class Listeners {
     return entry ? entry.server.address() : null
   }
 
-  // close() stops every listener and destroys the sockets they accepted.
+  // close() stops every listener and destroys the sockets they accepted, including the open sockets of services
+  // that set() removed.
   async close() {
     return this.#serial(async () => {
       for (const name of [...this.#entries.keys()]) await this.#stop(name)
+      for (const socket of [...this.#kept]) socket.destroy()
     })
   }
 
@@ -81,7 +90,7 @@ class Listeners {
   async #apply(services, remembered) {
     const wanted = new Map()
     for (const service of services) if (service.kind !== 'udp') wanted.set(service.name, service)
-    for (const name of [...this.#entries.keys()]) if (!wanted.has(name)) await this.#stop(name)
+    for (const name of [...this.#entries.keys()]) if (!wanted.has(name)) await this.#stop(name, true)
 
     const ports = {}
     for (const [name, service] of wanted) {
@@ -135,6 +144,7 @@ class Listeners {
     socket.once('close', () => {
       gone = true
       entry.sockets.delete(socket)
+      this.#kept.delete(socket)
       if (stream) stream.destroy()
     })
 
@@ -155,10 +165,13 @@ class Listeners {
     stream.pipe(socket)
   }
 
-  async #stop(name) {
+  // stop closes the listener of a service and forgets it. With keep, its open sockets stay open; they move to
+  // #kept, so that close() can still destroy them once the entry is gone.
+  async #stop(name, keep = false) {
     const entry = this.#entries.get(name)
     this.#entries.delete(name)
-    await closeEntry(entry)
+    if (keep) for (const socket of entry.sockets) this.#kept.add(socket)
+    await closeEntry(entry, keep)
   }
 }
 

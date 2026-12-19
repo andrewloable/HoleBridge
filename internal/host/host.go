@@ -105,10 +105,12 @@ type Host struct {
 	relayServer   *[32]byte        // the relay server's public key when host.json has a relay, else nil: read at start
 	lan           bool             // the LAN route is on: each handshake carries the LAN block
 	lanPort       uint64           // the LAN TCP port, from host.json
+	lanDiscovery  uint64           // the LAN UDP discovery port, from host.json: sent to an app that sets the discovery port flag
 	budget        *mux.Budget      // the receive budget, shared by the process's sessions
 	streams       *mux.Counter     // the streams in total, shared by the process's sessions
 	udp           *udpflow.Counter // the UDP flows in total, shared by the process's sessions
 	resume        *mux.ResumeTable // the streams of every session; a dropped session's streams wait here for a reattach
+	announce      uint64           // the protocol version the handshake and a refusal announce: protocolVersion, unless AnnounceVersionForTest changed it
 
 	// lifeMu serialises Run's start and stop with Reload, which may listen again under a new key. ctx is the
 	// context Run was given; a reload that listens again uses it.
@@ -159,12 +161,14 @@ func New(cfg *config.Config, appKey [32]byte, opts Options) (*Host, error) {
 		touch:         opts.Touch,
 		streamOptions: opts.streamOptions,
 		udpDial:       opts.udpDial,
+		announce:      protocolVersion,
 		limits:        cfg.Limits,
 		dir:           opts.Dir,
 		appKey:        appKey,
 		relayServer:   relayServer,
 		lan:           cfg.LAN.Enabled == nil || *cfg.LAN.Enabled,
 		lanPort:       uint64(cfg.LAN.Port),
+		lanDiscovery:  uint64(cfg.LAN.DiscoveryPort),
 		names:         names,
 		services:      services,
 		budget:        mux.NewBudget(uint64(cfg.Limits.ReceiveBudget)),
@@ -189,6 +193,15 @@ func New(cfg *config.Config, appKey [32]byte, opts Options) (*Host, error) {
 	copy(h.kp.Secret[:], d.Host)
 	copy(h.clientPub[:], d.Client.Public().(ed25519.PublicKey))
 	return h, nil
+}
+
+// AnnounceVersionForTest is the version test seam for packages outside this one (the interop tests). The host
+// announces version in its handshake and in a refusal, in place of protocolVersion, so an app that speaks the real
+// version reports a mismatch (docs/architecture.md, Wire protocol v1, Handshake). The host still checks the app's
+// version against protocolVersion. Call it before Run; a production host never calls it.
+func AnnounceVersionForTest(t interface{ Helper() }, h *Host, version uint64) {
+	t.Helper()
+	h.announce = version
 }
 
 // buildServices returns the service names of cfg, sorted, and the entry of each: the target the host dials and
@@ -222,12 +235,22 @@ func buildServices(cfg *config.Config) ([]string, map[string]service, error) {
 
 // handshake returns the services handshake a session's app is sent when its channel opens. The services are
 // servicesList; the LAN block is there while the LAN route is on. It is built per session, so a kind learned
-// mid-session shows at the next session start.
-func (h *Host) handshake() protocol.Handshake {
-	hs := protocol.Handshake{Version: protocolVersion, Flags: hostFlags, Services: h.servicesList()}
+// mid-session shows at the next session start. appFlags are the app's handshake flags. The discovery port goes
+// in the LAN block only when the app set FlagDiscoveryPort too: an older peer rejects the extra bytes, so it is
+// never sent to one (docs/architecture.md, Encoding). relayed is true for a DHT connection claimed through a relay
+// pairing (hyperdht.AcceptedConn.Relayed). FlagRelayed is set only then, and only for an app that set it too, so
+// no other session's handshake changes (decisions D39).
+func (h *Host) handshake(appFlags uint64, relayed bool) protocol.Handshake {
+	hs := protocol.Handshake{Version: h.announce, Flags: hostFlags, Services: h.servicesList()}
 	if h.lan {
 		hs.Flags |= protocol.FlagLAN
-		hs.LAN = &protocol.LAN{Addresses: lanAddresses(), Port: h.lanPort}
+		hs.LAN = &protocol.LAN{Addresses: lanAddresses(), Port: h.lanPort, DiscoveryPort: h.lanDiscovery}
+		if appFlags&protocol.FlagDiscoveryPort != 0 {
+			hs.Flags |= protocol.FlagDiscoveryPort
+		}
+	}
+	if relayed && appFlags&protocol.FlagRelayed != 0 {
+		hs.Flags |= protocol.FlagRelayed
 	}
 	return hs
 }

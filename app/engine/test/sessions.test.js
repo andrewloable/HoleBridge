@@ -37,7 +37,7 @@ const { Sessions } = require('../lib/sessions.js')
 
 const IDLE_LIMIT = 5 * 60 * 1000 // a session closes 5 min after its last stream closes
 const WAKE_WAIT = 30 * 1000 // open() waits at most 30 s for a session
-const LAN = { addresses: ['192.0.2.20', '192.0.2.21'], port: 8443 } // TEST-NET-1 (RFC 5737)
+const LAN = { addresses: ['192.0.2.20', '192.0.2.21'], port: 8443, discoveryPort: 27420 } // TEST-NET-1 (RFC 5737)
 
 // catchThrows runs a test body so that a throw fails only that test. brittle ends the whole run when a body
 // throws, and the stub throws 'not implemented' until the IMPL task lands.
@@ -313,18 +313,33 @@ test("the handshake's lan field produces a 'lan' event", catchThrows(async (t) =
   const sessions = new Sessions({ routeManagerFor: (host) => managers[host], clock: clock.timers })
   const lanEvents = collect(sessions, 'lan')
   const ensuredHome = watch(sessions.ensure('home'))
-  managers.home.found(fakeSession({ route: 'direct', lan: { addresses: LAN.addresses, port: LAN.port } }))
+  managers.home.found(fakeSession({ route: 'direct', lan: { addresses: LAN.addresses, port: LAN.port, discoveryPort: LAN.discoveryPort } }))
   await clock.advance(0)
   t.is(ensuredHome.done, true, 'the session for home is up')
   t.alike(
     lanEvents,
-    [{ host: 'home', addresses: LAN.addresses, port: LAN.port }],
-    "one 'lan' event carries the host's addresses and port"
+    [{ host: 'home', addresses: LAN.addresses, port: LAN.port, discoveryPort: LAN.discoveryPort }],
+    "one 'lan' event carries the host's addresses, port and discovery port"
   )
   watch(sessions.ensure('office'))
   managers.office.found(fakeSession({ route: 'direct', lan: null }))
   await clock.advance(0)
   t.is(lanEvents.length, 1, 'a handshake with no lan block gives no lan event')
+}))
+
+test("a lan block without a discovery port (the layout before it) gives a 'lan' event with discoveryPort 0", catchThrows(async (t) => {
+  const clock = fakeClock()
+  const managers = { home: fakeRouteManager() }
+  const sessions = new Sessions({ routeManagerFor: (host) => managers[host], clock: clock.timers })
+  const lanEvents = collect(sessions, 'lan')
+  watch(sessions.ensure('home'))
+  managers.home.found(fakeSession({ route: 'direct', lan: { addresses: LAN.addresses, port: LAN.port } }))
+  await clock.advance(0)
+  t.alike(
+    lanEvents,
+    [{ host: 'home', addresses: LAN.addresses, port: LAN.port, discoveryPort: 0 }],
+    'the discovery port is 0, which means unknown'
+  )
 }))
 
 test("session up and down produce 'session' events", catchThrows(async (t) => {

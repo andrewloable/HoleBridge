@@ -30,9 +30,6 @@ type Config struct {
 	PerSession *Counter
 	// Total caps the flows across every table that shares it: 4096. Nil means no shared cap.
 	Total *Counter
-	// OrderedQueue is the size in bytes of the ordered queue on the LAN route: 256 KiB. New datagrams
-	// are dropped when it is full. Zero means no queue: replies go straight to send.
-	OrderedQueue int
 
 	// Dial opens a flow's socket: the name lookup of a host name in the address happens here. Nil means
 	// net.Dial. Tests set it to slow the lookup down.
@@ -101,12 +98,9 @@ type Table struct {
 	clock  func() time.Time
 
 	mu      sync.Mutex
-	cond    *sync.Cond // wakes the queue drainer
 	flows   map[uint64]*flow
 	dialing map[uint64]bool // flow ids whose target lookup and dial are under way, without mu
 	dropped Dropped
-	queue   []reply
-	queued  int // bytes in queue
 	closed  bool
 	done    chan struct{} // closed by Close, stops the sweeper
 }
@@ -117,18 +111,11 @@ type flow struct {
 	last time.Time // the last datagram either way, by the table's clock
 }
 
-// reply is a datagram from a flow's target, waiting in the ordered queue.
-type reply struct {
-	flow    uint64
-	payload []byte
-}
-
 // Dropped counts what a table dropped, by reason.
 type Dropped struct {
-	TooLarge  int // a datagram over MaxDatagram
-	Limit     int // a flow refused by PerSession or Total
-	QueueFull int // a datagram dropped because the ordered queue was full
-	Unknown   int // a flow for a service the host does not have
+	TooLarge int // a datagram over MaxDatagram
+	Limit    int // a flow refused by PerSession or Total
+	Unknown  int // a flow for a service the host does not have
 }
 
 // Stats is a snapshot of a table.
@@ -156,11 +143,7 @@ func NewTable(cfg Config, send func(flow uint64, payload []byte), target func(se
 		dialing: make(map[uint64]bool),
 		done:    make(chan struct{}),
 	}
-	t.cond = sync.NewCond(&t.mu)
 	go t.sweep()
-	if cfg.OrderedQueue > 0 {
-		go t.drain()
-	}
 	return t
 }
 
@@ -254,7 +237,7 @@ func (t *Table) OnDatagram(flow uint64, p []byte) {
 	fl.conn.Write(p) // UDP: a failed write is a lost datagram, as on any UDP path
 }
 
-// Close closes every flow in the table and stops its goroutines. Replies still queued are dropped.
+// Close closes every flow in the table and stops its goroutines.
 func (t *Table) Close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -266,8 +249,6 @@ func (t *Table) Close() {
 	for id, fl := range t.flows {
 		t.remove(id, fl)
 	}
-	t.queue, t.queued = nil, 0
-	t.cond.Broadcast()
 }
 
 // Stats returns the table's counters and its number of open flows.
@@ -294,14 +275,17 @@ func (t *Table) pump(id uint64, fl *flow) {
 			if errors.Is(err, net.ErrClosed) {
 				return
 			}
-			continue // a connected socket reports a refused reply as an error; the flow lives on
+			if n <= t.cfg.MaxDatagram {
+				continue // a connected socket reports a refused reply as an error; the flow lives on
+			}
+			// Windows reports a datagram longer than buf as WSAEMSGSIZE with n == len(buf): it is too large, so
+			// fall through and let reply drop and count it.
 		}
 		t.reply(id, fl, buf[:n])
 	}
 }
 
-// reply handles one datagram from a flow's target: dropped if too large, or if the ordered queue is
-// full; otherwise queued, or sent at once when there is no queue.
+// reply handles one datagram from a flow's target: dropped if too large, otherwise sent at once.
 func (t *Table) reply(id uint64, fl *flow, p []byte) {
 	t.mu.Lock()
 	if t.closed || t.flows[id] != fl {
@@ -309,42 +293,13 @@ func (t *Table) reply(id uint64, fl *flow, p []byte) {
 		return
 	}
 	fl.last = t.clock()
-	switch {
-	case len(p) > t.cfg.MaxDatagram:
+	if len(p) > t.cfg.MaxDatagram {
 		t.dropped.TooLarge++
 		t.mu.Unlock()
-	case t.cfg.OrderedQueue == 0:
-		t.mu.Unlock()
-		t.send(id, p)
-	case t.queued+len(p) > t.cfg.OrderedQueue:
-		t.dropped.QueueFull++
-		t.mu.Unlock()
-	default:
-		t.queue = append(t.queue, reply{flow: id, payload: append([]byte(nil), p...)})
-		t.queued += len(p)
-		t.cond.Signal()
-		t.mu.Unlock()
+		return
 	}
-}
-
-// drain passes queued replies to send, one at a time, until the table closes.
-func (t *Table) drain() {
-	t.mu.Lock()
-	for {
-		for len(t.queue) == 0 && !t.closed {
-			t.cond.Wait()
-		}
-		if t.closed {
-			t.mu.Unlock()
-			return
-		}
-		r := t.queue[0]
-		t.queue = t.queue[1:]
-		t.queued -= len(r.payload)
-		t.mu.Unlock()
-		t.send(r.flow, r.payload)
-		t.mu.Lock()
-	}
+	t.mu.Unlock()
+	t.send(id, p)
 }
 
 // sweep closes the flows that have been idle for the table's Idle time, by the table's clock.

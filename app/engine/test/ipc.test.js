@@ -85,7 +85,10 @@ test('a connect request calls handlers.connect and replies ok with the same id',
         received = body
         return {
           route: 'direct',
-          services: [{ name: 'web', kind: 2 }, { name: 'ssh', kind: 3 }],
+          services: [
+            { name: 'web', kind: 2, portHint: 8080, origins: ['http://web.example:8080'] },
+            { name: 'ssh', kind: 3, portHint: 22, origins: [] },
+          ],
           ports: [{ service: 'web', port: 8080 }, { service: 'ssh', port: 22 }],
         }
       },
@@ -98,9 +101,12 @@ test('a connect request calls handlers.connect and replies ok with the same id',
     code: '',
     detail: '',
     route: 'direct',
-    services: [{ name: 'web', kind: 2 }, { name: 'ssh', kind: 3 }],
+    services: [
+      { name: 'web', kind: 2, portHint: 8080, origins: ['http://web.example:8080'] },
+      { name: 'ssh', kind: 3, portHint: 22, origins: [] },
+    ],
     ports: [{ service: 'web', port: 8080 }, { service: 'ssh', port: 22 }],
-  }, 'the reply is ok, has the same id, and carries route, services and ports')
+  }, 'the reply is ok, has the same id, and carries route, services (with port hints and origins) and ports')
 }))
 
 test('a handler that throws HB-LOOKUP-TIMEOUT replies ok false with that code', catchThrows(async (t) => {
@@ -152,9 +158,93 @@ test('a service kind the engine does not know is encoded as 0 (unknown)', catchT
   const frame = encode({
     name: 'services',
     id: 0,
-    body: { host: 'living-room', list: [{ name: 'web', kind: 9 }], ports: [] }
+    body: { host: 'living-room', list: [{ name: 'web', kind: 9, portHint: 8080, origins: [] }], ports: [] }
   })
-  t.alike(decode(frame).body.list, [{ name: 'web', kind: 0 }], 'kind 9 is sent as 0')
+  t.alike(
+    decode(frame).body.list,
+    [{ name: 'web', kind: 0, portHint: 8080, origins: [] }],
+    'kind 9 is sent as 0, and the rest of the entry is sent as given'
+  )
+}))
+
+test('a port hint outside 0 to 65535 is encoded as 0, and in range it is sent as given', catchThrows((t) => {
+  for (const [hint, want] of [[70000, 0], [65535, 65535], [0, 0]]) {
+    const frame = encode({
+      name: 'services',
+      id: 0,
+      body: { host: 'living-room', list: [{ name: 'web', kind: 2, portHint: hint, origins: [] }], ports: [] }
+    })
+    t.is(decode(frame).body.list[0].portHint, want, `port hint ${hint} is sent as ${want}`)
+  }
+}))
+
+test('the origins of a service entry come back as a list of strings, in the order given', catchThrows((t) => {
+  const origins = ['https://photos.example', 'https://photos-alt.example']
+  const frame = encode({
+    name: 'services',
+    id: 0,
+    body: { host: 'living-room', list: [{ name: 'web', kind: 1, portHint: 443, origins }], ports: [] }
+  })
+  t.alike(decode(frame).body.list[0].origins, origins, 'both origins decode, in order')
+}))
+
+test('at most 16 origins of a service are sent: the first 16, in order', catchThrows((t) => {
+  const origins = Array.from({ length: 20 }, (_, i) => `https://o${i + 1}.example`)
+  const frame = encode({
+    name: 'services',
+    id: 0,
+    body: { host: 'living-room', list: [{ name: 'web', kind: 1, portHint: 443, origins }], ports: [] }
+  })
+  t.alike(decode(frame).body.list[0].origins, origins.slice(0, 16), 'the first 16 origins decode, in order')
+}))
+
+test('an origin of 300 bytes is sent; one of 301 bytes is dropped whole, and the origins around it are kept', catchThrows((t) => {
+  const at300 = `https://${'a'.repeat(292)}`
+  const at301 = `https://${'b'.repeat(293)}`
+  t.is(b4a.byteLength(at300), 300, 'the first origin is 300 bytes')
+  t.is(b4a.byteLength(at301), 301, 'the second origin is 301 bytes')
+  const frame = encode({
+    name: 'services',
+    id: 0,
+    body: {
+      host: 'living-room',
+      list: [{ name: 'web', kind: 1, portHint: 443, origins: [at300, at301, 'https://after.example'] }],
+      ports: []
+    }
+  })
+  t.alike(
+    decode(frame).body.list[0].origins,
+    [at300, 'https://after.example'],
+    'the 300-byte origin is kept, the 301-byte one is left out, and the origin after it is kept'
+  )
+}))
+
+test('the origin cap counts UTF-8 bytes, not characters: 151 two-byte characters (302 bytes) are dropped', catchThrows((t) => {
+  const twoByte = 'é'.repeat(151)
+  t.is(b4a.byteLength(twoByte), 302, 'the origin is 302 bytes')
+  const frame = encode({
+    name: 'services',
+    id: 0,
+    body: {
+      host: 'living-room',
+      list: [{ name: 'web', kind: 1, portHint: 443, origins: ['https://before.example', twoByte, 'https://after.example'] }],
+      ports: []
+    }
+  })
+  t.alike(
+    decode(frame).body.list[0].origins,
+    ['https://before.example', 'https://after.example'],
+    'the 302-byte origin is dropped and the origins around it are kept'
+  )
+}))
+
+test('a service with no origins decodes to an empty list', catchThrows((t) => {
+  const frame = encode({
+    name: 'services',
+    id: 0,
+    body: { host: 'living-room', list: [{ name: 'ssh', kind: 3, portHint: 22, origins: [] }], ports: [] }
+  })
+  t.alike(decode(frame).body.list[0].origins, [], 'the origins are []')
 }))
 
 test('emit sends an event with id 0 that decodes back to the event', catchThrows(async (t) => {
@@ -167,4 +257,23 @@ test('emit sends an event with id 0 that decodes back to the event', catchThrows
   t.is(msg.name, 'route', 'the name is route')
   t.is(msg.id, 0, 'events have id 0')
   t.alike(msg.body, fromJson(event.value), 'the body decodes back to the event')
+}))
+
+test('the lan event and connect\'s lan block carry discoveryPort after port, 0 meaning unknown', catchThrows((t) => {
+  t.is(vectorNamed('lan 1').value.discoveryPort, 27420, 'lan 1 carries the host discovery port')
+  t.is(vectorNamed('lan 2').value.discoveryPort, 0, 'lan 2 has none, so 0 means unknown')
+  t.is(vectorNamed('connect 1').value.lan.discoveryPort, 27420, 'connect 1 carries the discovery port in its lan block')
+  t.is(vectorNamed('connect 2').value.lan.discoveryPort, 0, 'connect 2 has none')
+}))
+
+test('a lan event decodes with its discovery port, and a frame cut before its last byte does not decode', catchThrows((t) => {
+  const frame = hex(vectorNamed('lan 1').hex)
+  t.is(decode(frame).body.discoveryPort, 27420, 'the discovery port comes back as given')
+  let thrown = null
+  try {
+    decode(frame.subarray(0, frame.length - 1))
+  } catch (err) {
+    thrown = err
+  }
+  t.ok(thrown, 'a frame without the last byte of the discovery port is not a whole frame')
 }))

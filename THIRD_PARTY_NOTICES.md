@@ -248,9 +248,10 @@ copies them into app/assets/licenses/. The host and relay archives do not contai
 Code ported from upstream libraries into this repo (decisions D31 and D34). Each port adds a row with
 the upstream library, the upstream files it came from, its license, and the file that holds its
 license text. The upstream copyright line also stays in the header of each ported file.
-scripts/collect-licenses.sh copies each text into the archives' licenses/ports/<library>/. The npm
-texts are read from app/engine/node_modules, so run npm ci in app/engine first. The others are
-vendored under packaging/licenses/.
+scripts/collect-licenses.sh copies each text into the archives' licenses/ports/<library>/. Every text is
+vendored under packaging/licenses/<library>/, the npm texts too. The release build reads the npm texts
+from app/engine/node_modules (run npm ci in app/engine first) and fails when one differs from its
+vendored copy. The Docker image build reads the vendored copies only (scripts/collect-licenses.sh --vendored).
 
 | Library | Upstream files | License | License text file |
 |---|---|---|---|
@@ -312,6 +313,7 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | jni_util | 1.0.0 | BSD-3-Clause |
 | logging | 1.3.0 | BSD-3-Clause |
 | material_color_utilities | 0.13.0 | Apache-2.0 |
+| menu_base | 0.1.1 | MIT |
 | meta | 1.18.3 | BSD-3-Clause |
 | objective_c | 9.5.0 | BSD-3-Clause |
 | package_config | 3.0.0 | BSD-3-Clause |
@@ -325,10 +327,14 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | platform | 3.2.0 | BSD-3-Clause |
 | plugin_platform_interface | 2.1.8 | BSD-3-Clause |
 | pub_semver | 2.2.1 | BSD-3-Clause |
+| qr | 3.0.2 | BSD-3-Clause |
+| qr_flutter | 4.1.0 | BSD-3-Clause |
 | record_use | 0.6.0 | BSD-3-Clause |
+| shortid | 0.1.2 | BSD-3-Clause |
 | source_span | 1.10.2 | BSD-3-Clause |
 | string_scanner | 1.4.1 | BSD-3-Clause |
 | term_glyph | 1.2.2 | BSD-3-Clause |
+| tray_manager | 0.5.3 | MIT |
 | typed_data | 1.4.0 | BSD-3-Clause |
 | url_launcher | 6.3.3 | BSD-3-Clause |
 | url_launcher_android | 6.3.33 | BSD-3-Clause |
@@ -684,3 +690,9 @@ Each release archive (holebridge_<version>_<os>_<arch>.tar.gz, or .zip on window
 LICENSE, this file and licenses/: the Go standard library's LICENSE and PATENTS, the LICENSE,
 PATENTS and NOTICE of each Go module compiled in, and the LICENSE (and NOTICE) of each ported library
 above. scripts/release-build.sh builds the archives and scripts/collect-licenses.sh collects the texts.
+
+## Docker image
+
+The host image (packaging/docker/Dockerfile) carries LICENSE, this file and the same licenses/ tree as
+the release archives, under /usr/share/licenses/holebridge/. The image build collects the tree with
+scripts/collect-licenses.sh --vendored, from the vendored texts only.

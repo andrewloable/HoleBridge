@@ -33,6 +33,8 @@ Commands:
   holebridge relay [--new-key | --bootstrap <host:port,...>]
   holebridge relay check <relay-key-file> [--bootstrap <host:port,...>]
   holebridge status
+  holebridge service-install (Windows only)
+  holebridge service-uninstall (Windows only)
 
 Global options, before or after the command:
   --config <dir>       config directory (HOLEBRIDGE_CONFIG, else the platform default)

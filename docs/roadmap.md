@@ -51,8 +51,8 @@ rule, and the [design](designs/p2p-tunnel-mvp.md) says what happens if it fails.
   route for one stream and for four combined, using at most one CPU core.
 - **LAN route:** signed unicast probes, the sliced /24 sweep, Noise over plain TCP; default ports;
   whether the DHT route connects two peers behind one NAT.
-- **Relay fallback:** whether HyperDHT falls back to the relay after a failed punch between one
-  randomizing and one consistent NAT.
+- **Relay fallback:** whether the relay carries a connection when a punch fails between one
+  randomizing and one consistent NAT (the engine retries through it; HyperDHT does not).
 - **iOS Network Extension:** the engine and the network stack run inside a packet tunnel
   extension with a session and 10 streams, with 20% memory headroom (VPN mode, decisions D37).
 - **VPN mode on Android:** on the slowest supported Android TV box, the network stack plus the
@@ -151,7 +151,9 @@ phones and Android TV.
   - a slow reader that does not stall the other streams;
   - a wrong key turned away, and an unknown service rejected with a reason;
   - a LAN probe answered only when signed;
-  - a stream that survives a dropped session byte-exact;
+  - a stream that survives a dropped session byte-exact (proved against the real Go host by
+    `interop/resume_test.go`, and at the mux level by `app/engine/test/resume.test.js`; the fake
+    host has no host-side resume);
   - a DNS query through a `udp` service on the LAN and direct routes, an oversized datagram
     dropped and counted, and a flow closing after 60 s idle;
   - a handoff box accepted only with the right one-time secret, and refused after the code

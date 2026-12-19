@@ -8,9 +8,10 @@
   host.json, app.key and the control socket live there. No key is set in this file, on the command line or in
   the environment.
 
-  The host prints its banner, which includes the application key, on stdout. StandardOutPath is /dev/null so the
-  key is not written to a log. Use "holebridge key" and "holebridge app-key" (docs/install.md) to read the keys.
-  The host's log lines go to StandardErrorPath.
+  The host prints its banner on stdout. The key block of the banner (the key, the QR code and the link) is printed
+  only when stdout is a terminal. StandardOutPath and StandardErrorPath both go to /var/log/holebridge.log, so the
+  log gets the banner's Hosting, LAN, Internet and Relay lines and never the key. Use "holebridge key" and
+  "holebridge app-key" (docs/install.md) to read the keys.
 -->
 <plist version="1.0">
 <dict>
@@ -52,7 +53,7 @@
 	<integer>10</integer>
 
 	<key>StandardOutPath</key>
-	<string>/dev/null</string>
+	<string>/var/log/holebridge.log</string>
 	<key>StandardErrorPath</key>
 	<string>/var/log/holebridge.log</string>
 </dict>

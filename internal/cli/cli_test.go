@@ -19,6 +19,7 @@ const docsURL = "https://holebridge.app/errors"
 var helpCommands = []string{
 	"share", "host", "service add", "service rm", "service ls",
 	"key", "app-key", "relay", "relay check", "status",
+	"service-install", "service-uninstall",
 }
 
 // run calls Run with buffers for the two streams and returns the exit code and what was printed.

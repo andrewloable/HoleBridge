@@ -6,6 +6,8 @@ console.info = console.error
 console.debug = console.error
 
 const b4a = require('b4a')
+const { createEngine } = require('./lib/engine.js')
+const { createLogger } = require('./lib/log.js')
 
 // The channel the frames travel on. BareKit exists only on mobile. Desktop has no BareKit, so this
 // process's own stdin (fd 0) and stdout (fd 1) carry the frames, through bare-pipe. Both have the
@@ -56,5 +58,10 @@ function framed(channel) {
 
 const IPC = framed(typeof BareKit !== 'undefined' ? BareKit.IPC : stdio())
 
-// Until the IPC task replaces this, echo every frame back to the host.
-IPC.on('data', (frame) => IPC.write(frame))
+// The engine answers every frame that arrives on the channel (spec/ipc.md). A frame that could not be answered is
+// logged by its failure only: the frame itself can carry a key.
+const log = createLogger()
+const engine = createEngine({ send: (frame) => IPC.write(frame) })
+IPC.on('data', (frame) => {
+  engine.receive(frame).catch(() => log.error('a frame could not be answered'))
+})

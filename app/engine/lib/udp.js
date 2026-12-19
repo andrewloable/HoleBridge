@@ -20,6 +20,8 @@
 //   "Limits"). The datagram of a new source beyond that is dropped and nothing is sent.
 // - idleMs: a flow closes this long after its last datagram either way, default 60 s.
 // - clock: { setTimeout(fn, ms), clearTimeout(id) }. The idle rule runs through it.
+// - bytes: { in, out }, owned by the caller, that the payload of the flows is added to: out for each datagram handed to
+//   the session, in for each reply handed to a local socket. Dropped datagrams are not counted. Default: a new object.
 // - log: a logger as lib/log.js makes it. HB-UDP-TOO-LARGE is written with log.warn(msg, { code, flow }); the payload
 //   is never logged.
 // - createSocket(): a UDP socket as udx-native makes it: bind(port, host), address() -> { host, family, port },
@@ -71,6 +73,7 @@ class UdpServices {
   #clock
   #log
   #createSocket
+  #bytes
   #services = new Map() // service name -> { name, socket, port, sources: Map(source key -> flow) }
   #flows = new Map() // flow id -> flow, for the replies of the session
   #nextId = 1
@@ -88,7 +91,8 @@ class UdpServices {
     idleMs = 60_000,
     clock,
     log,
-    createSocket = defaultSocketFactory
+    createSocket = defaultSocketFactory,
+    bytes = { in: 0, out: 0 }
   }) {
     this.#session = session
     this.#bind = bind
@@ -98,6 +102,7 @@ class UdpServices {
     this.#clock = clock
     this.#log = log
     this.#createSocket = createSocket
+    this.#bytes = bytes
     session.on('datagram', (m) => this.#onReply(m))
     session.on('drain', () => this.#onDrain())
   }
@@ -116,6 +121,11 @@ class UdpServices {
       ports[name] = this.#services.get(name).port
     }
     return ports
+  }
+
+  // flowCount is the number of flows held now, over every udp service (the engine's status reports it).
+  get flowCount() {
+    return this.#flows.size
   }
 
   // close() closes every socket and forgets every flow. Nothing is sent: flows are not resumed.
@@ -203,8 +213,10 @@ class UdpServices {
     if (!flow.opened) {
       flow.opened = true
       this.#session.sendFlow({ flow: flow.id, service: svc.name, payload })
+      this.#bytes.out += payload.length
     } else if (this.#unordered()) {
       this.#session.sendUnordered({ flow: flow.id, payload })
+      this.#bytes.out += payload.length
     } else {
       this.#sendOrdered(flow.id, payload)
     }
@@ -221,6 +233,7 @@ class UdpServices {
       this.#tooLarge(flow)
       return
     }
+    this.#bytes.in += payload.length
     flow.svc.socket.trySend(payload, flow.source.port, flow.source.host)
   }
 
@@ -232,7 +245,10 @@ class UdpServices {
   // sendOrdered sends a datagram as message 10. While the channel is full, or datagrams are already queued ahead of
   // it, the datagram waits in the queue; one that does not fit in the queue is dropped.
   #sendOrdered(id, payload) {
-    if (this.#queue.length === 0 && this.#session.sendDatagram({ flow: id, payload })) return
+    if (this.#queue.length === 0 && this.#session.sendDatagram({ flow: id, payload })) {
+      this.#bytes.out += payload.length
+      return
+    }
     if (this.#queued + payload.length > QUEUE_BYTES) return
     this.#queue.push({ flow: id, payload: b4a.from(payload) })
     this.#queued += payload.length
@@ -244,6 +260,7 @@ class UdpServices {
     while (this.#queue.length > 0) {
       const { flow, payload } = this.#queue[0]
       if (!this.#session.sendDatagram({ flow, payload })) return
+      this.#bytes.out += payload.length
       this.#queue.shift()
       this.#queued -= payload.length
     }

@@ -110,10 +110,17 @@ TV has no host yet.
 2. Open HoleBridge on the phone and wait for the host.
 3. Open the jellyfin tile (**Open**).
 4. Read the route badge.
+5. On the host, run `holebridge status` and read the route of the session ([cli.md](cli.md#commands)).
 
-**Expected:** the badge reads Relay and the service loads.
-**Fail:** Can't reach host, with its error code. If the badge reads Direct, record it. This item needs
-the relay route, so do not mark it as a pass.
+**Expected:** the badge reads Relay and the service loads, and `holebridge status` lists the session
+with the route `relay`. The host tells the app that its session came through the relay, with a
+handshake flag ([decisions](decisions.md) D39), so the badge reads Relay only when the host build and
+the app build under test both know that flag.
+**Fail:** Can't reach host, with its error code. If the badge reads Direct, record it together with
+the route `holebridge status` shows. This item needs the relay route, so do not mark a Direct badge as
+a pass. If `holebridge status` shows `relay` and the badge reads Direct, the host build or the app
+build is older than D39: update both and run the item again. If it shows `direct`, the session did
+not come through the relay.
 
 | Date | Devices and OS versions | Network type (each end) | Route shown | Pass or fail | Notes |
 |---|---|---|---|---|---|

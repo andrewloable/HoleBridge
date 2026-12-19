@@ -7,6 +7,7 @@ const b4a = require('b4a')
 const DHT = require('hyperdht')
 const createTestnet = require('hyperdht/testnet')
 const Protomux = require('protomux')
+const UDX = require('udx-native')
 const { load, hex } = require('./helpers/vectors.js')
 const { createFakeHost, createEchoServer } = require('./helpers/fake-host.js')
 const protocol = require('../lib/protocol.js')
@@ -29,9 +30,13 @@ function within(promise, what) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
-// dial connects the app role to the fake host with the client key pair. It resolves with the socket, the
-// app session and the host's handshake.
-async function dial(dht, fake) {
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// dial connects the app role to the fake host with the client key pair, and opens with an app handshake whose
+// flags are appFlags (default 0). It resolves with the socket, the app session and the host's handshake.
+async function dial(dht, fake, appFlags = 0) {
   const socket = dht.connect(fake.publicKey, { keyPair: fake.client })
   await within(
     new Promise((resolve, reject) => {
@@ -61,8 +66,8 @@ async function dial(dht, fake) {
     send: (index, message) => channel.messages[index].send(message),
     budget: new Budget(64 * MIB)
   })
-  channel.open({ version: 1, flags: 0, services: [] })
-  return { socket, session, hostHandshake: await within(hostHandshake, 'the host handshake') }
+  channel.open({ version: 1, flags: appFlags, services: [] })
+  return { socket, session, channel, hostHandshake: await within(hostHandshake, 'the host handshake') }
 }
 
 // readBytes resolves with the first n bytes that stream delivers.
@@ -121,6 +126,67 @@ test('the fake host announces on the testnet and sends its services in the hands
   }
 })
 
+test('the fake host sends the discovery port only to an app whose handshake asked for it', async (t) => {
+  const testnet = await createTestnet(5)
+  const dht = new DHT({ bootstrap: testnet.bootstrap })
+  let fake = null
+  const sockets = []
+  try {
+    await dht.fullyBootstrapped()
+    fake = await createFakeHost({
+      testnet,
+      key: TEST_KEY,
+      appKey,
+      lan: { addresses: ['192.0.2.10'], port: 8443, discoveryPort: 27420 }
+    })
+
+    const plain = await dial(dht, fake)
+    sockets.push(plain.socket)
+    t.is(plain.hostHandshake.flags & protocol.FLAG.discoveryPort, 0, 'an app that did not ask gets no discovery port flag')
+    t.alike(plain.hostHandshake.lan, { addresses: ['192.0.2.10'], port: 8443 }, 'and the lan block has no discovery port')
+
+    const asked = await dial(dht, fake, protocol.FLAG.discoveryPort)
+    sockets.push(asked.socket)
+    t.ok((asked.hostHandshake.flags & protocol.FLAG.discoveryPort) !== 0, 'an app that asked gets the discovery port flag')
+    t.alike(
+      asked.hostHandshake.lan,
+      { addresses: ['192.0.2.10'], port: 8443, discoveryPort: 27420 },
+      'and the lan block carries the discovery port'
+    )
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await dht.destroy()
+    if (fake) await fake.close()
+    await testnet.destroy()
+  }
+})
+
+test('a fake host without a discoveryPort in its lan block never sets the discovery port flag, even for an app that asked', async (t) => {
+  const testnet = await createTestnet(5)
+  const dht = new DHT({ bootstrap: testnet.bootstrap })
+  let fake = null
+  let socket = null
+  try {
+    await dht.fullyBootstrapped()
+    fake = await createFakeHost({
+      testnet,
+      key: TEST_KEY,
+      appKey,
+      lan: { addresses: ['192.0.2.10'], port: 8443 }
+    })
+
+    const dialed = await dial(dht, fake, protocol.FLAG.discoveryPort)
+    socket = dialed.socket
+    t.is(dialed.hostHandshake.flags & protocol.FLAG.discoveryPort, 0, 'the discovery port flag is not set')
+    t.alike(dialed.hostHandshake.lan, { addresses: ['192.0.2.10'], port: 8443 }, 'the lan block has no discovery port')
+  } finally {
+    if (socket) socket.destroy()
+    await dht.destroy()
+    if (fake) await fake.close()
+    await testnet.destroy()
+  }
+})
+
 test('the fake host forwards a stream to its target and rejects refuse, hang and unknown', async (t) => {
   const testnet = await createTestnet(5)
   const dht = new DHT({ bootstrap: testnet.bootstrap })
@@ -167,5 +233,59 @@ test('the fake host forwards a stream to its target and rejects refuse, hang and
     if (fake) await fake.close()
     if (echo) await echo.close()
     await testnet.destroy()
+  }
+})
+
+test('a flow message that waits behind a held open and is delivered after the connection closed opens no UDP flow', async (t) => {
+  const testnet = await createTestnet(5)
+  const dht = new DHT({ bootstrap: testnet.bootstrap })
+  const target = new UDX().createSocket() // the UDP service's target: it records every datagram it gets
+  const received = []
+  target.on('error', () => {})
+  target.on('message', (msg) => received.push(msg))
+  target.bind(0, '127.0.0.1')
+  const hostSockets = [] // the host's side of each connection
+  // Record every UDX socket made from here on, so a socket the fake host leaves open fails the test and is
+  // closed here, instead of keeping the process alive for ever.
+  const created = []
+  const createSocket = UDX.prototype.createSocket
+  UDX.prototype.createSocket = function (...args) {
+    const sock = createSocket.apply(this, args)
+    created.push(sock)
+    return sock
+  }
+  let fake = null
+  let socket = null
+  try {
+    await dht.fullyBootstrapped()
+    fake = await createFakeHost({
+      testnet,
+      key: TEST_KEY,
+      appKey,
+      services: [
+        { name: 'slow', kind: 'tcp', target: 'hang' },
+        { name: 'game', kind: 'udp', target: { port: target.address().port } }
+      ],
+      onStream: (s) => hostSockets.push(s)
+    })
+    const dialed = await dial(dht, fake)
+    socket = dialed.socket
+    // The open of 'slow' holds the host's queue for 300 ms (HANG_MS). The flow message queues behind it.
+    dialed.session.open('slow').catch(() => {})
+    dialed.channel.messages[9].send({ flow: 1, service: 'game', payload: b4a.from('late') })
+    await delay(50) // both messages have reached the host and wait in its queue
+    hostSockets[hostSockets.length - 1].destroy() // the host's connection closes while the flow message is queued
+    await delay(1000) // the held open ends, and the queue delivers the flow message
+    t.is(received.length, 0, 'the target got no datagram: no flow is opened for a connection that has closed')
+  } finally {
+    if (socket) socket.destroy()
+    await dht.destroy()
+    if (fake) await fake.close()
+    await target.close()
+    await testnet.destroy()
+    UDX.prototype.createSocket = createSocket
+    const open = created.filter((sock) => !sock.closing)
+    t.is(open.length, 0, 'every UDP socket made during the test is closed after it')
+    for (const sock of open) sock.close()
   }
 })

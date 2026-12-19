@@ -201,6 +201,35 @@ counts it as a refusal, with no key in the log. Until it is proven, a connection
 names more than 65535 bytes: a longer length prefix closes it at once, before any payload is read, and
 counts as a refusal the same way.
 
+## Service certificate trust on first use
+
+A web service that serves HTTPS with a self-signed certificate opens in the in-app browser
+([architecture.md](architecture.md#the-in-app-browser)). The browser trusts that certificate by its
+fingerprint, not by its name. The rules are in `app/lib/src/browser/cert_trust.dart`:
+
+- **Fingerprint.** The SHA-256 of the certificate's DER bytes, as upper-case hex pairs joined by
+  colons. It is public certificate data, so it may be shown.
+- **One pin per service.** A pin is the fingerprint of one service of one host. It is stored with
+  that host's state in the platform's secure storage (rule 4). No other service or host shares it.
+- **First use.** With no platform trust and no pin, the browser shows the fingerprint and asks. It
+  pins nothing until the user agrees.
+- **Matching pin.** A certificate with the pinned fingerprint is accepted, even though it names the
+  service's real hostname rather than 127.0.0.1.
+- **Changed certificate.** A different fingerprint is never accepted and never pinned silently. The
+  browser warns, shows the pinned and the presented fingerprints, and does not use the certificate
+  until the user chooses to re-trust it. Re-trusting replaces the pin. Until then, the old pin stays.
+- **Refusing.** Cancel, system Back and a tap outside the dialog all refuse. A refusal pins nothing and
+  cancels the page, and Try opening does not answer it by falling back to plain `http://`. A failure to
+  read or write the pin refuses too.
+- **Platform trust.** A certificate the platform trusts is allowed without checking the pin. A pin
+  already stored for the service is left as it is, so it applies again if the platform later stops
+  trusting the certificate.
+- **Removing a pin.** Removing a service's pin makes its next certificate ask again.
+
+Trust on first use is only as strong as its first answer. A fingerprint accepted on a network an
+attacker controls stays pinned until the service's certificate changes, and then the user must
+re-trust it.
+
 ## Rules for implementers
 
 1. **Never log** a key, the application key, derived secrets, PINs, resume tokens, payload bytes or

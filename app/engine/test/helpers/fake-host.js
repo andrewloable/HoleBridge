@@ -42,7 +42,7 @@ function handshakeEntry(service) {
     throw new Error(`service ${service.name}: target must be { port }, 'refuse' or 'hang'`)
   }
   const port = typeof service.target === 'object' ? service.target.port : 0
-  return { name: service.name, kind, port, origins: [] }
+  return { name: service.name, kind, port, origins: service.origins || [] }
 }
 
 /**
@@ -52,13 +52,17 @@ function handshakeEntry(service) {
  * - testnet: the testnet from hyperdht/testnet; its bootstrap is used. The caller destroys the testnet.
  * - key: the typed test key, e.g. '7KQ-M4X-9TR'. It is normalized and derived with lib/keys.js.
  * - appKey: the 32-byte application key, as a Buffer.
- * - services: [{ name, kind, target }]. kind is unknown, https, http, tcp or udp. target is { port }
+ * - services: [{ name, kind, target, origins }]. kind is unknown, https, http, tcp or udp. origins is the list
+ *   the host owner gives for the service, sent in its handshake entry (default []). target is { port }
  *   (a TCP service at 127.0.0.1:port, or for kind udp a UDP service at 127.0.0.1:port), 'refuse' (the open
  *   is rejected with code 3) or 'hang' (rejected with code 4 after HANG_MS). Default [].
+ *   unshared: true lists the service in the handshake, but every open of it is rejected with code 1 (a host that
+ *   stopped sharing the service after its handshake; the app still binds a local port for it).
  *   A flow (message 9) to a udp service is relayed to its port, and each reply comes back as a datagram
  *   (message 10) on the flow. The mux serves no flows, so the fake host does this itself.
  * - flags: handshake flag bits, default 0. The lan bit is set by the lan option, not here.
- * - lan: false (default), or { addresses, port } for the handshake's lan block, or true. true also starts
+ * - lan: false (default), or { addresses, port } for the handshake's lan block (with discoveryPort too, the
+ *   host sends the field and sets the discovery port flag only to an app whose handshake set that flag), or true. true also starts
  *   the LAN listener on 127.0.0.1 (a port the OS picks) and advertises it in the lan block with address
  *   127.0.0.1. The listener runs the Noise handshake (IK) under the host key pair, and destroys any remote
  *   key but the client key pair, as the DHT firewall does.
@@ -67,18 +71,22 @@ function handshakeEntry(service) {
  *   LAN, before the channel opens. A test writes raw frames to it, below the host's own mux.
  *
  * The result has publicKey (the host public key to dial), client (the client key pair the firewall
- * admits, for the test to dial with), lanPort (the LAN listener's TCP port, or null unless lan is true)
- * and close(), which stops the servers, their sockets and its DHT node. Nothing here logs keys.
+ * admits, for the test to dial with), lanPort (the LAN listener's TCP port, or null unless lan is true),
+ * appFlags (the handshake flags of each app that connected, in order: the array fills as apps connect),
+ * pushServices(list) (replaces the service list and sends each open app a services message, 8; see its
+ * definition) and close(), which stops the servers, their sockets and its DHT node. Nothing here logs keys.
  */
 async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, lan = false, version = 1, onStream = null }) {
   const pairs = await keys.derive(keys.normalize(key), appKey)
   const byName = new Map(services.map((s) => [s.name, s]))
   const budget = new Budget(256 * MIB)
   const conns = new Set() // accepted app connections, from the DHT or the LAN
+  const channels = new Set() // the channels of the app connections that have opened: pushServices sends to them
   const targets = new Set() // TCP sockets to service targets
-  let hello = null // the handshake the host sends, built once the LAN port is known
+  let helloFor = null // appFlags -> the handshake the host sends, built once the LAN port is known
   let lanServer = null
   let lanPort = null
+  const appFlags = [] // the handshake flags of each app that connected, in order (the result's appFlags)
 
   const dht = new DHT({ bootstrap: testnet.bootstrap })
   const server = dht.createServer({
@@ -111,6 +119,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
   const accept = (name) => {
     const s = byName.get(name)
     if (!s) return { code: protocol.REJECT.unknownService, reason: 'unknown service' }
+    if (s.unshared) return { code: protocol.REJECT.unknownService, reason: 'the host no longer shares this service' }
     if (s.target === 'refuse') return { code: protocol.REJECT.targetRefused, reason: 'target refused' }
     if (s.target === 'hang') return { code: protocol.REJECT.targetTimedOut, reason: 'target timed out' }
     return { target: (st) => bridge(st, s.target.port) }
@@ -129,6 +138,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
     const flows = new Map() // flow id -> { sock, port }: the UDP socket of a flow and its service's port
     socket.once('close', () => {
       conns.delete(socket)
+      if (channel) channels.delete(channel)
       if (session) session.destroy()
       for (const flow of flows.values()) flow.sock.close().catch(noop)
       flows.clear()
@@ -148,6 +158,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
     }
 
     const deliver = async (index, message) => {
+      if (socket.destroyed) return // a message that waited in the queue while its connection closed
       if (index === 0 && byName.get(message.service)?.target === 'hang') await delay(HANG_MS)
       if (index === 9 && isUdp(message.service)) return openFlow(message)
       if (index === 10 && flows.has(message.flow)) {
@@ -162,6 +173,12 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
       channel = mux.createChannel({
         protocol: PROTOCOL,
         handshake: protocol.handshake,
+        // The host opens its side when the app's open arrives, so its handshake can depend on the app's flags.
+        onopen: (remote) => {
+          appFlags.push(remote.flags)
+          channel.open(helloFor(remote.flags))
+          channels.add(channel)
+        },
         messages: protocol.messages.map((encoding, index) => ({
           encoding,
           // A message that fails ends the connection, as the Go host does.
@@ -177,7 +194,6 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
         accept,
         budget
       })
-      channel.open(hello)
     })
   }
 
@@ -194,6 +210,18 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
       if (ok && b4a.equals(stream.remotePublicKey, pairs.client.publicKey)) serve(stream)
       else stream.destroy()
     })
+  }
+
+  // pushServices(list) replaces the host's service list, as a reload does (internal/host/reload.go): accept and the
+  // handshake use the new list from now on, and each open app connection gets it in a services message (8). Open
+  // streams are not touched. list has the services option's form; the services array the caller passed is updated in
+  // place to hold it. A bad entry throws before anything changes.
+  const pushServices = (list) => {
+    const entries = list.map(handshakeEntry)
+    services.splice(0, services.length, ...list)
+    byName.clear()
+    for (const s of list) byName.set(s.name, s)
+    for (const channel of channels) channel.messages[8].send({ services: entries })
   }
 
   const close = async () => {
@@ -215,26 +243,34 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
       lanPort = lanServer.address().port
     }
     const lanBlock = lan === true ? { addresses: ['127.0.0.1'], port: lanPort } : lan
-    hello = {
-      version,
-      flags: lan ? flags | protocol.FLAG.lan : flags & ~protocol.FLAG.lan,
-      services: services.map(handshakeEntry),
-      ...(lan ? { lan: lanBlock } : {})
+    // helloFor builds the handshake for an app whose handshake had appFlags. The discovery port goes out only to an
+    // app that set its flag, as the Go host does (internal/host/host.go, handshake), and the flag is set only with it.
+    helloFor = (appFlags) => {
+      const withPort = lanBlock && lanBlock.discoveryPort !== undefined && (appFlags & protocol.FLAG.discoveryPort) !== 0
+      const block = lan ? (withPort ? lanBlock : { addresses: lanBlock.addresses, port: lanBlock.port }) : null
+      return {
+        version,
+        flags: lan ? flags | protocol.FLAG.lan | (withPort ? protocol.FLAG.discoveryPort : 0) : flags & ~protocol.FLAG.lan,
+        services: services.map(handshakeEntry),
+        ...(lan ? { lan: block } : {})
+      }
     }
+    helloFor(0) // a bad service kind or target throws here, at creation, not later on a connection
     server.on('connection', serve)
     await server.listen(pairs.host)
   } catch (err) {
     await close()
     throw err
   }
-  return { publicKey: pairs.host.publicKey, client: pairs.client, lanPort, close }
+  return { publicKey: pairs.host.publicKey, client: pairs.client, lanPort, appFlags, close, pushServices }
 }
 
 /**
  * createEchoServer() -> Promise<{ port, close }>
  *
- * A TCP server on 127.0.0.1 that writes back every byte it reads. port is its port; close() destroys
- * its open sockets and stops it.
+ * A TCP server on 127.0.0.1 that writes back every byte it reads. When the peer ends its side, the echo ends its own
+ * too, so a stream the engine closes ends on the host as well. port is its port; close() destroys its open sockets and
+ * stops it.
  */
 async function createEchoServer() {
   const sockets = new Set()
@@ -243,6 +279,7 @@ async function createEchoServer() {
     socket.on('error', noop)
     socket.once('close', () => sockets.delete(socket))
     socket.on('data', (chunk) => socket.write(chunk))
+    socket.on('end', () => socket.end())
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)

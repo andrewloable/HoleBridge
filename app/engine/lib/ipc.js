@@ -44,9 +44,12 @@ const fixed32 = {
   }
 }
 
+// The lan block: the host's LAN addresses, its TCP port and its UDP discovery port (0 unknown). connect's lan and the
+// lan event both use it (spec/ipc.md, Encoding).
 const LAN = struct([
   ['addresses', c.array(c.string)],
-  ['port', c.uint]
+  ['port', c.uint],
+  ['discoveryPort', c.uint]
 ])
 const PORT = struct([
   ['service', c.string],
@@ -71,10 +74,61 @@ const serviceKind = {
   }
 }
 
-// A service entry: its name, then its kind (spec/ipc.md, Encoding).
+// A port hint outside 0 to 65535 encodes as 0 (none), so a frame never carries a port no listener can bind. Decoding
+// reads any uint, as the Dart codec does.
+function wirePort(port) {
+  return Number.isInteger(port) && port >= 0 && port <= 65535 ? port : 0
+}
+
+const portHint = {
+  preencode(state, port) {
+    c.uint.preencode(state, wirePort(port))
+  },
+  encode(state, port) {
+    c.uint.encode(state, wirePort(port))
+  },
+  decode(state) {
+    return c.uint.decode(state)
+  }
+}
+
+// The most origins a service entry carries, and the most UTF-8 bytes in one origin (spec/ipc.md, Encoding).
+const MAX_ORIGINS = 16
+const MAX_ORIGIN_BYTES = 300
+
+// The origins a service entry carries: the list in order, skipping a value that is not a string or is over
+// MAX_ORIGIN_BYTES (left out whole, never cut), and stopping once MAX_ORIGINS are kept. A value that is not an array
+// gives [], so a frame never carries a list the codec cannot encode.
+function wireOrigins(list) {
+  if (!Array.isArray(list)) return []
+  const kept = []
+  for (const origin of list) {
+    if (kept.length === MAX_ORIGINS) break
+    if (typeof origin === 'string' && b4a.byteLength(origin) <= MAX_ORIGIN_BYTES) kept.push(origin)
+  }
+  return kept
+}
+
+// Origins encode as wireOrigins gives them, so preencode and encode agree on the size. Decoding reads any list the
+// frame holds, as portHint does.
+const originList = {
+  preencode(state, list) {
+    c.array(c.string).preencode(state, wireOrigins(list))
+  },
+  encode(state, list) {
+    c.array(c.string).encode(state, wireOrigins(list))
+  },
+  decode(state) {
+    return c.array(c.string).decode(state)
+  }
+}
+
+// A service entry: its name, its kind, its port hint and the origins the host owner listed (spec/ipc.md, Encoding).
 const SERVICE = struct([
   ['name', c.string],
-  ['kind', serviceKind]
+  ['kind', serviceKind],
+  ['portHint', portHint],
+  ['origins', originList]
 ])
 
 const NAT = struct([
@@ -240,7 +294,8 @@ const EVENTS = [
     enc: struct([
       ['host', c.string],
       ['addresses', c.array(c.string)],
-      ['port', c.uint]
+      ['port', c.uint],
+      ['discoveryPort', c.uint]
     ])
   }
 ]
@@ -337,4 +392,4 @@ function createServer({ send, handlers }) {
   return { receive, emit }
 }
 
-module.exports = { encode, decode, createServer }
+module.exports = { encode, decode, createServer, wireOrigins }

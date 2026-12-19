@@ -8,6 +8,7 @@
 //   socket for the lone probes and one per sweep slice, and closes every one before it resolves.
 // - timers is { setTimeout(fn, ms), clearTimeout(id) }; findHost waits only through it.
 // - port is the UDP port of the responder. The result's port is the host's LAN TCP port from the reply.
+// - stop (createStop) is optional. stop.stop() ends a findHost at once with null, and closes its sockets first.
 
 const b4a = require('b4a')
 const sodium = require('sodium-universal')
@@ -80,11 +81,26 @@ function sweepHosts(localAddresses) {
   return hosts
 }
 
-// findHost({ lanKey, lastKnown, localAddresses, port, socketFactory, timers }) -> { address, port } | null.
+// createStop() -> { stopped, stop() }: the stop of a findHost. stop.stop() ends that search at once: its current
+// wait is cut short, no further socket is made, and findHost resolves null after closing its sockets.
+function createStop() {
+  const stop = {
+    stopped: false,
+    wake: null,
+    stop() {
+      stop.stopped = true
+      if (stop.wake !== null) stop.wake()
+    }
+  }
+  return stop
+}
+
+// findHost({ lanKey, lastKnown, localAddresses, port, socketFactory, timers, stop }) -> { address, port } | null.
 // It probes lastKnown from one socket and waits up to 300 ms. Then it sweeps the local /24s in slices of
 // 32, each on a new socket, 100 ms apart, and waits 800 ms after the last slice. The first verified reply
-// ends the search at once. Every socket is closed before the result is returned.
-async function findHost({ lanKey, lastKnown, localAddresses, port, socketFactory, timers }) {
+// ends the search at once. Every socket is closed before the result is returned. stop is optional (createStop);
+// without it the search runs its whole window, as before.
+async function findHost({ lanKey, lastKnown, localAddresses, port, socketFactory, timers, stop = createStop() }) {
   const sockets = []
   // The nonce of every probe sent. A reply counts only if it echoes one of them, and each probe has its
   // own nonce, because the responder drops a repeated nonce as a replay.
@@ -92,7 +108,7 @@ async function findHost({ lanKey, lastKnown, localAddresses, port, socketFactory
   let result = null
   let wake = () => {}
 
-  // pause(ms) waits ms, or until a verified reply wakes it.
+  // pause(ms) waits ms, or until a verified reply or stop.stop() wakes it.
   const pause = (ms) =>
     new Promise((resolve) => {
       const id = timers.setTimeout(resolve, ms)
@@ -100,6 +116,7 @@ async function findHost({ lanKey, lastKnown, localAddresses, port, socketFactory
         timers.clearTimeout(id)
         resolve()
       }
+      stop.wake = wake
     })
 
   const open = () => {
@@ -126,24 +143,26 @@ async function findHost({ lanKey, lastKnown, localAddresses, port, socketFactory
   }
 
   try {
+    if (stop.stopped) return null
     if (lastKnown.length > 0) {
       const socket = open()
       for (const host of lastKnown) probe(socket, host)
       await pause(LONE_WAIT)
+      if (stop.stopped) return null
     }
 
     const hosts = sweepHosts(localAddresses)
     for (let start = 0; start < hosts.length; start += SLICE_SIZE) {
       if (start > 0) await pause(SLICE_GAP)
-      if (result !== null) break
+      if (result !== null || stop.stopped) break
       const socket = open()
       for (const host of hosts.slice(start, start + SLICE_SIZE)) probe(socket, host)
     }
-    if (result === null) await pause(SWEEP_WAIT)
-    return result
+    if (result === null && !stop.stopped) await pause(SWEEP_WAIT)
+    return stop.stopped ? null : result
   } finally {
     await Promise.all(sockets.map((socket) => socket.close()))
   }
 }
 
-module.exports = { encodeProbe, verifyReply, findHost }
+module.exports = { encodeProbe, verifyReply, findHost, createStop }

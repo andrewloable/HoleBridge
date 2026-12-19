@@ -46,8 +46,11 @@ var hostContext = func() (context.Context, context.CancelFunc) {
 }
 
 // hostCmd is holebridge host. It runs the services of host.json until it is interrupted, through the default runner
-// (see hostWith).
+// (see hostWith). On Windows, serviceHost (winsvc.go) takes over when the Service Control Manager started the process.
 func hostCmd(args []string, env Env, configDir string) error {
+	if serviceHost != nil {
+		return serviceHost(args, env, configDir)
+	}
 	return hostWith(defaultHostRunner{})(args, env, configDir)
 }
 
@@ -87,9 +90,10 @@ func hostWith(r hostRunner) Command {
 				return err
 			}
 		}
-		// host.lock is written only when no live host holds it, so a second host does not take over the first one's
-		// lock. The control socket is the real guard: its Serve fails when another one already serves dir.
-		if hostRunning(dir) {
+		// host.lock is written only when no other live host holds it, so a second host does not take over the first
+		// one's lock. A lock that names this process is stale (see hostLockedByAnother) and is overwritten below. The
+		// control socket is the real guard: its Serve fails when another one already serves dir.
+		if hostLockedByAnother(dir) {
 			return errors.New("a holebridge host is already running in this config directory")
 		}
 		block, err := keyBlock(cfg.Key, appKey)
@@ -166,7 +170,7 @@ func hostWith(r hostRunner) Command {
 		}
 
 		state, _ := config.LoadState(dir)
-		printBanner(env.Stdout, hostingLine(cfg, state), block, rh, lanEnabled(cfg), cfg.Relay != "")
+		printBanner(env.Stdout, hostingLine(cfg, state), block, hostKeyHint, rh, lanEnabled(cfg), cfg.Relay != "")
 
 		err = rh.Wait()
 		cancel()
@@ -210,12 +214,40 @@ func lanEnabled(cfg *config.Config) bool {
 	return cfg.LAN.Enabled == nil || *cfg.LAN.Enabled
 }
 
-// printBanner prints the banner of a running host or share: its first line (Hosting or Sharing), the key block, and
-// the LAN, Internet and Relay lines (docs/cli.md, hosting). The key block is built before the host starts, so a QR
-// code that cannot be made stops the command before anything runs.
-func printBanner(out io.Writer, first, block string, rh runningHost, lanOn, relaySet bool) {
+// hostKeyHint is the line that the host banner prints in place of the key block when stdout is not a terminal.
+const hostKeyHint = `The key, QR code and link are not shown because stdout is not a terminal. Run "holebridge key" to show them.`
+
+// shareKeyHint is the line that the share banner prints in place of the key block when stdout is not a terminal. The
+// share key is temporary and holebridge key does not show it, so the line says to run share in a terminal.
+const shareKeyHint = "The key, QR code and link are not shown because stdout is not a terminal. Run holebridge share in a terminal to show them."
+
+// outIsTerminal reports whether printBanner may print the key block to out. Tests replace it (see asTerminal).
+var outIsTerminal = isTerminal
+
+// isTerminal reports whether w is a terminal: an *os.File that is a character device. Every other writer, such as a
+// pipe, a file or a buffer, is not one. It uses the standard library only, so /dev/null also passes this check; that
+// device keeps nothing.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// printBanner prints the banner of a running host or share: its first line (Hosting or Sharing), the key block or hint,
+// and the LAN, Internet and Relay lines (docs/cli.md, hosting). The key block holds the application key, so it is
+// printed only when out is a terminal; otherwise hint is printed in its place, and the other lines are printed in every
+// case. The key block is built before the host starts, so a QR code that cannot be made stops the command before
+// anything runs.
+func printBanner(out io.Writer, first, block, hint string, rh runningHost, lanOn, relaySet bool) {
 	fmt.Fprintln(out, first)
-	fmt.Fprint(out, block)
+	if outIsTerminal(out) {
+		fmt.Fprint(out, block)
+	} else {
+		fmt.Fprintln(out, hint)
+	}
 	if lanOn {
 		addr := rh.LANAddr()
 		if addr == "" {

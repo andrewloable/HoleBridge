@@ -26,6 +26,10 @@ const (
 	defaultPort          = 27421 // TCP session port
 )
 
+// maxServices is the most services a host may hold (docs/architecture.md, Limits). The app binds at most this many from a
+// host's handshake (app/engine/lib/engine.js, SERVICE_CAP).
+const maxServices = 64
+
 // Duration is a time.Duration that marshals to JSON as a string such as "8h" or "60s".
 type Duration time.Duration
 
@@ -373,6 +377,9 @@ func (c *Config) check() error {
 	}
 	if !canonicalKey(c.Relay) {
 		return invalid("relay key is not a valid key")
+	}
+	if len(c.Services) > maxServices {
+		return invalid("services: at most " + strconv.Itoa(maxServices) + " per host")
 	}
 	for name, s := range c.Services {
 		if !ValidServiceName(name) {

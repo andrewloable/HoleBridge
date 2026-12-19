@@ -79,7 +79,7 @@ not test-driven.
 | `app/engine/` | the app engine bundle: `index.js`, `lib/`, `test/` | JavaScript (Bare) |
 | `app/native/` | the VPN mode network stack and its glue | C |
 | `spec/` | shared truth for both implementations: `vectors/*.json`, `errors.json`, `ipc.md`, `gen/` (scripts that generate vectors from the JS reference libraries) | JSON, Markdown, JS |
-| `site/` | the static key-link page | HTML |
+| `site/` | the static site: the key-link pages, the errors page, and `build.js`, which assembles `site/dist/` for publishing | HTML, Node |
 | `packaging/` | install script, Dockerfile, service units, compose examples | shell, YAML |
 | `interop/` | Go↔JS interop tests and their JS peers | Go, JS |
 
@@ -94,8 +94,9 @@ not test-driven.
 | App tests | `cd app && flutter test` |
 | App checks | `cd app && flutter analyze` |
 | Vector generators | `cd spec/gen && npm ci && node <script>.js` |
-| Interop tests | `CGO_ENABLED=0 go test ./interop/...` (needs `npm ci` in `interop/js`) |
+| Interop tests | `CGO_ENABLED=0 go test ./interop/...` (needs `npm ci` in `interop/js`; the tests that run the engine (`-run 'Harness|Direct|Lan|Relay|Resume|Udp'`) also need `npm ci` in `app/engine`) |
 | Docs links and anchors | `node scripts/check-docs.js` |
+| Site build, tests and checks | `node site/build.js && node --test 'site/test/*.test.js' && node site/test/check.js` |
 
 A task's **Test command** line says which of these proves it.
 

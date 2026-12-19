@@ -166,6 +166,43 @@ void main() {
       );
     });
 
+    // docs/security.md#service-certificate-trust-on-first-use: a platform-trusted cert is allowed
+    // without checking the pin, and a pin that is still stored is neither checked nor removed.
+    test('platform trust allows a cert and keeps a stale pin', () async {
+      final store = HostStore(_MemoryBackend());
+      final host = await store.addHost(name: 'NAS', key: keyA, appKey: appKey);
+      final trust = CertTrust(store);
+
+      await trust.pin(host.id, service, certA);
+
+      // certB is not the pinned cert, but the platform trusts it: allowed, with no warning.
+      expect(
+        await trust.decide(host.id, service, certB, true),
+        isA<TrustAllow>(),
+      );
+      // The stale pin is neither removed nor replaced.
+      expect(await store.certPins(host.id, service), fingerprintA);
+      // So when the platform stops trusting certB, the pin applies again.
+      expect(
+        await trust.decide(host.id, service, certB, false),
+        isA<TrustWarnChanged>()
+            .having(
+              (decision) => decision.oldFingerprint,
+              'oldFingerprint',
+              fingerprintA,
+            )
+            .having(
+              (decision) => decision.newFingerprint,
+              'newFingerprint',
+              fingerprintB,
+            ),
+      );
+      expect(
+        await trust.decide(host.id, service, certA, false),
+        isA<TrustAllow>(),
+      );
+    });
+
     test('unpin() makes it ask again', () async {
       final store = HostStore(_MemoryBackend());
       final host = await store.addHost(name: 'NAS', key: keyA, appKey: appKey);

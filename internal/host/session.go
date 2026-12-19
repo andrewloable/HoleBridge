@@ -50,9 +50,6 @@ func (h *Host) serve(conn *hyperdht.Conn, lan, relayed bool) error {
 		Limits:     h.streams,
 		Clock:      h.clock,
 	}, h.budget, func(name string) mux.AcceptResult { return h.accept(name, &l.meter) })
-	// The link is registered once its session is set: a stream's count reads the session of each registered link.
-	h.addLink(l)
-	defer h.removeLink(l)
 	// The app's handshake decides whether the session binds to the resume table (onOpen). Its replies go unordered
 	// on a DHT connection whose app takes unordered datagrams, and otherwise as message 10 through the session's
 	// ordered queue (docs/architecture.md, UDP services). The meter counts a reply once it is sent.
@@ -61,6 +58,11 @@ func (h *Host) serve(conn *hyperdht.Conn, lan, relayed bool) error {
 			l.meter.out.Add(uint64(len(d.Payload)))
 		}
 	})
+	l.replies = q
+	// The link is registered once its session is set: a stream's count reads the session of each registered link.
+	// Its queue is set first, so a test that finds the link finds the queue too.
+	h.addLink(l)
+	defer h.removeLink(l)
 	defer q.close()
 	l.udpSend = func(flow uint64, payload []byte) {
 		if !lan && l.datagrams.Load() {
@@ -120,6 +122,8 @@ type link struct {
 	udpClosed bool
 	udpShare  *udpflow.Counter
 	udpSend   func(flow uint64, payload []byte)
+	// replies is the session's ordered queue of udp replies (message 10). Set before the link is registered.
+	replies *replyQueue
 	// openMu serialises the handshake with a services push, so that a push goes out only after the handshake did.
 	// opened is set once the handshake is out.
 	openMu sync.Mutex
@@ -202,7 +206,7 @@ func (l *link) onOpen(raw []byte) {
 		}
 		l.openMu.Lock()
 		defer l.openMu.Unlock()
-		if err := l.ch.Open(protocol.EncodeHandshake(l.h.handshake())); err != nil {
+		if err := l.ch.Open(protocol.EncodeHandshake(l.h.handshake(hs.Flags, l.routeName == routeRelay))); err != nil {
 			l.end(err)
 			return
 		}
@@ -236,7 +240,7 @@ func (l *link) negotiate(appFlags uint64) error {
 // refuse closes the channel. A close reaches the app only after the channel is open, so the host opens it
 // with its version alone, which tells the app which version to update to, and then closes it.
 func (l *link) refuse(reason error) {
-	_ = l.ch.Open(protocol.EncodeHandshake(protocol.Handshake{Version: protocolVersion}))
+	_ = l.ch.Open(protocol.EncodeHandshake(protocol.Handshake{Version: l.h.announce}))
 	l.refusal = reason
 	_ = l.ch.Close() // its OnClose ends the connection with the refusal
 	l.end(reason)

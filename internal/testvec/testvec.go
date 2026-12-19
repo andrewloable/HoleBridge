@@ -9,12 +9,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 )
+
+// testTB is the part of testing.TB that the helpers use. It is declared here so that the production
+// binary does not import testing; *testing.T and *testing.B satisfy it.
+type testTB interface {
+	Helper()
+	Fatalf(format string, args ...any)
+}
 
 // Load reads spec/vectors/<name> from the repo root and unmarshals it into v.
 // It fails the test if the file is missing or does not decode into v.
-func Load(t testing.TB, name string, v any) {
+func Load(t testTB, name string, v any) {
 	t.Helper()
 	root, err := repoRoot()
 	if err != nil {
@@ -37,7 +43,7 @@ func Load(t testing.TB, name string, v any) {
 }
 
 // Hex decodes s, which must be lowercase hex with an even length. It fails the test otherwise.
-func Hex(t testing.TB, s string) []byte {
+func Hex(t testTB, s string) []byte {
 	t.Helper()
 	if strings.ToLower(s) != s {
 		t.Fatalf("testvec: hex must be lowercase")

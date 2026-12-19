@@ -1,7 +1,6 @@
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/engine/engine_host.dart';
+import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:integration_test/integration_test.dart';
 
 void main() {
@@ -24,13 +23,20 @@ void main() {
     await sub.cancel();
   });
 
-  test('a frame sent to the engine comes back', () async {
+  test('a request sent to the engine gets its reply', () async {
     final host = EngineHost();
     await host.start();
 
-    final echo = host.frames.first.timeout(const Duration(seconds: 10));
-    host.send(Uint8List.fromList([1, 2, 3]));
-    expect(await echo, [1, 2, 3]);
+    // No host is connected, so the engine answers status with HB-USAGE (spec/ipc.md, Requests).
+    final reply = host.frames.first.timeout(const Duration(seconds: 10));
+    host.send(encode(const StatusRequest(id: 1, host: 'x')));
+    expect(
+      decode(await reply),
+      isA<IpcReply>()
+          .having((r) => r.id, 'id', 1)
+          .having((r) => r.ok, 'ok', false)
+          .having((r) => r.code, 'code', 'HB-USAGE'),
+    );
 
     await host.stop();
   });

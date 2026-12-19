@@ -88,22 +88,54 @@ func TestLANOrderedQueueSharedAcrossUDPServices(t *testing.T) {
 			t.Fatalf("write flow %d: %v", flow, err)
 		}
 	}
-	time.Sleep(300 * time.Millisecond) // the replies reach the host's queue while the app reads nothing
+	// The app reads nothing until the host has offered all six replies to its queue, taken or dropped. Then the
+	// queue holds exactly the replies that fit, whatever the timing.
+	awaitOffered(t, h, 6)
 	a.tr.release()
 
 	delivered := 0
-	timeout := time.After(time.Second)
-	for drained := false; !drained; {
+	for delivered < 3 {
 		select {
 		case msg := <-a.got:
 			if _, ok := msg.(protocol.Datagram); ok {
 				delivered++
 			}
-		case <-timeout:
-			drained = true
+		case <-time.After(readWait):
+			t.Fatalf("the app received %d replies, want 3: one being sent and two that fit the session's 2500-byte queue", delivered)
+		}
+	}
+	// The other three were dropped when they were offered, so no fourth reply follows.
+	for settled := false; !settled; {
+		select {
+		case msg := <-a.got:
+			if _, ok := msg.(protocol.Datagram); ok {
+				delivered++
+			}
+		case <-time.After(300 * time.Millisecond):
+			settled = true
 		}
 	}
 	if delivered != 3 {
 		t.Fatalf("the app received %d replies, want 3: one being sent and two that fit the session's 2500-byte queue", delivered)
+	}
+}
+
+// awaitOffered waits until the replies offered to the ordered queues of the host's sessions number n, taken or
+// dropped. Each flow sends one reply, so n is the number of replies the test sent through the host.
+func awaitOffered(t *testing.T, h *Host, n int) {
+	t.Helper()
+	deadline := time.Now().Add(readWait)
+	for {
+		got := 0
+		for _, l := range h.liveLinks() {
+			got += l.replies.offers()
+		}
+		if got >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the host offered %d of %d replies to its queue within %v", got, n, readWait)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

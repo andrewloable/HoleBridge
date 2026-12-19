@@ -4,9 +4,9 @@
 # host requires. host.json, app.key and the control socket live there. No key is set in this file, on the command
 # line or in the environment.
 #
-# The host prints its banner, which includes the application key, on stdout. StandardOutput=null discards it so
-# the key never reaches the journal. Use "holebridge key" and "holebridge app-key" (docs/install.md) to read the
-# keys. The host's log lines go to the journal.
+# The host prints its banner on stdout. The key block of the banner is printed only when stdout is a terminal, so
+# under this unit the journal gets the banner's Hosting, LAN, Internet and Relay lines and never the key. Use
+# "holebridge key" and "holebridge app-key" (docs/install.md) to read the keys. The host's log lines go to the journal.
 
 [Unit]
 Description=HoleBridge host
@@ -24,7 +24,6 @@ WorkingDirectory=/var/lib/holebridge
 StateDirectory=holebridge
 StateDirectoryMode=0700
 UMask=0077
-StandardOutput=null
 StandardError=journal
 Restart=on-failure
 RestartSec=5

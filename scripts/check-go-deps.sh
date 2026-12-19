@@ -1,6 +1,7 @@
 #!/bin/sh
-# Fails when a Go package outside the allowed set is compiled in (D32), or when any non-standard
-# package uses cgo. Usage: scripts/check-go-deps.sh [module-dir]
+# Fails when a Go package outside the allowed set is compiled in (D32), when any non-standard
+# package uses cgo, or when a binary under cmd/ links the testing package.
+# Usage: scripts/check-go-deps.sh [module-dir]
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,6 +28,18 @@ cgo=$(printf '%s\n' "$cgo_list" | grep . || true)
 if [ -n "$cgo" ]; then
 	echo "check-go-deps: packages that use cgo (must be pure Go):" >&2
 	printf '%s\n' "$cgo" | sed 's/^/  /' >&2
+	status=1
+fi
+
+# Test helpers must stay out of the production binaries: no non-test file they link may import testing.
+cmd_deps=$(go list -deps ./cmd/...)
+if [ -z "$cmd_deps" ]; then
+	echo "check-go-deps: ./cmd/... matched no packages, so the testing check proved nothing" >&2
+	status=1
+fi
+testing_dep=$(printf '%s\n' "$cmd_deps" | grep -x testing || true)
+if [ -n "$testing_dep" ]; then
+	echo "check-go-deps: the production binary links the testing package (a non-test file imports it)" >&2
 	status=1
 fi
 

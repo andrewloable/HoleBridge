@@ -25,21 +25,90 @@ docker run -d --name holebridge --restart unless-stopped --network host \
 Host networking lets the LAN route and the targets on the host's network work as they would on bare
 metal. The restart policy brings the host back after a reboot. Host networking behaves this way on
 Linux; on Docker Desktop for macOS and Windows, run the installed binary instead. The `/config`
-volume holds `host.json` and `app.key`, so keep it across upgrades.
+volume holds `host.json` and `app.key`, so keep it across upgrades. A bind mount in place of the volume
+must be owned by UID 65532 with mode 0700: the host refuses a config directory that is not owner-only.
+
+To build the image from a checkout, run this from the repository root:
+
+```sh
+docker build -f packaging/docker/Dockerfile --build-arg VERSION=0.1.0 -t holebridge .
+```
+
+The image holds the license texts, LICENSE, THIRD_PARTY_NOTICES.md and the licenses/ tree of the release
+archives, under `/usr/share/licenses/holebridge/`. `packaging/docker/test.sh` builds the image and checks
+that it starts, starts again after a kill, writes its key files and carries those texts.
+
+Keep the run command as written, without `-t` or `-it`. Docker writes the container's stdout to
+`docker logs`, and the banner prints the key block only to a terminal. Without `-t` the log holds the
+Hosting, LAN, Internet and Relay lines and no key. With `-t`, stdout is a terminal and the key block
+would reach the log. To see the key, run `docker exec holebridge holebridge --config /config key`,
+whose output goes to your terminal, not to the log.
 
 - **Bare-metal installs:** start at boot with the systemd unit or the launchd LaunchDaemon in
-  `packaging/` ([install.md](install.md)). The Windows service arrives with M6 packaging.
+  `packaging/` ([install.md](install.md)). On Windows, see [Windows service](#windows-service).
 - **Upgrading:** run the same install command again, or pull the new image. Check the result with
   `holebridge --version`.
 
 The domain `holebridge.app` and the image path above are placeholders until the project registers
 them (decisions Q8).
 
+### Install script options
+
+The script runs on Linux and macOS, on amd64 and arm64. By default it reads the GitHub releases of
+`andrewloable/HoleBridge`: the latest release, or the one named by `HOLEBRIDGE_VERSION`. It downloads
+`SHA256SUMS` and the archive for its OS and architecture, and checks the archive's SHA-256 against
+`SHA256SUMS` before it unpacks anything. On a mismatch it installs nothing. The checksum comes from the
+same release as the archive, so it catches a damaged or swapped download, not a compromised release.
+The script never runs `sudo`.
+
+| Variable | Meaning |
+|---|---|
+| `HOLEBRIDGE_BIN_DIR` | Where `holebridge` goes. Default: `/usr/local/bin` if it is writable, else `~/.local/bin`. |
+| `HOLEBRIDGE_VERSION` | The release to install, such as `0.1.0`. Default: the latest release. The script stops if the archive is another version. |
+| `HOLEBRIDGE_BASE_URL` | A directory URL that holds `SHA256SUMS` and the archives, such as a mirror. Replaces the GitHub release location. |
+| `HOLEBRIDGE_ARCH` | `amd64` or `arm64`, instead of the detected architecture. Any other value is refused. |
+| `HOLEBRIDGE_CONFIG` | The config directory. Default: `$XDG_CONFIG_HOME/holebridge`, else `~/.config/holebridge`. |
+
+When `app.key` is missing, the script runs `holebridge app-key --new`, which creates the directory with
+mode 0700 and the key with mode 0600. When it is present, the script leaves it alone. The script never
+prints the key. Running the script again upgrades the binary and keeps `app.key`.
+
+### Windows service
+
+From a prompt opened as administrator:
+
+```
+holebridge service-install
+sc start HoleBridge
+```
+
+`service-install` registers the service `HoleBridge`. It runs `holebridge host` at boot, with start
+type automatic and the Local System account. The command line holds the path of `holebridge.exe` and
+the config directory of the install command (`--config`, `HOLEBRIDGE_CONFIG`, else
+`%APPDATA%\holebridge`), so the service reads the same `host.json` and `app.key` as a host run by
+hand. To change the path of `holebridge.exe` or the config directory, run `service-uninstall`, then
+`service-install` again.
+
+`service-uninstall` stops the service, waits up to 30 seconds for it to stop, and removes it. To
+stop the service without removing it, run `sc stop HoleBridge`. A service that fails to start, for
+example because a port is in use, stops with a service-specific exit code, which `sc query HoleBridge`
+shows.
+
+The service has no console, so its messages go to the Windows Event Log instead. Each log line of the
+host is an event, and when the host stops with an error, that error is written as an error event. To
+read them, open Event Viewer, go to Windows Logs > Application, and look for events from the source
+`HoleBridge`. `service-install` registers that source, and `service-uninstall` removes it. The banner,
+which shows the application key, is never written to the Event Log.
+
+`holebridge status`, `service add` and `service rm` reach the running service through the same control pipe as a foreground host. The pipe
+can be opened only by the account that owns it, which for a service running as Local System is the
+Administrators group, so run these commands from a prompt opened as administrator.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `holebridge share <target> [--name <n>] [--kind <k>]` | Host one service right now with a **new, temporary key**, printed with its QR code and link. The key dies with the process; the deployment's application key stays. |
+| `holebridge share <target> [--name <n>] [--kind <k>]` | Host one service right now with a **new, temporary key**, printed with its QR code and link when stdout is a terminal. The key dies with the process; the deployment's application key stays. |
 | `holebridge host` | Run the host with the services in `host.json`. |
 | `holebridge service add <name> <target> [--kind https\|http\|tcp\|udp] [--idle <duration>]` | Add a service to `host.json`. Without `--kind`, the host detects it ([service kinds](architecture.md#service-kinds)). |
 | `holebridge service rm <name>` | Remove one. |
@@ -53,13 +122,16 @@ them (decisions Q8).
 | `holebridge relay` | Run a relay with the key in `relay.key`. |
 | `holebridge relay check <relay-key-file>` | Test a relay from another machine with the same `app.key`: a member is let in, a stranger turned away. |
 | `holebridge status` | M3: what a running host is doing, from its control socket: its services and kinds, its NAT state, whether a relay is set, and its live sessions. Each session is one row with its route (`lan`, `direct` for one over the DHT, or `relay` for one whose stream came through a relay), its open streams and UDP flows, and the bytes it carried in and out. The relay setting is the one the host started with, so a changed relay shows after a restart. The output holds no key and no target address. |
+| `holebridge service-install` | Windows only: register the `HoleBridge` service, which runs `holebridge host` at boot ([Windows service](#windows-service)). Run it from a prompt opened as administrator. |
+| `holebridge service-uninstall` | Windows only: stop the `HoleBridge` service and remove it. |
 
 Global options: `--config <dir>`, `--log-level <error|warn|info|debug>`, `--version`, `--help`.
 
 Exit codes: `0` success, `1` failure, `2` bad usage. Every error message states the problem, the
-cause and the fix, and carries a code that links to its entry in `docs/errors.md`. That page is
-generated from one catalog, `spec/errors.json`, shared by the Go host, the app and the engine; CI
-fails on any `HB-` code missing from it. Example:
+cause and the fix, and carries a code. Its `More:` link opens that code's entry on the errors page of
+the site (`/errors`), which `site/build.js` renders from the same catalog as `docs/errors.md`. Both
+are generated from one catalog, `spec/errors.json`, shared by the Go host, the app and the engine;
+CI fails on any `HB-` code missing from it. Example:
 
 ```
 error HB-CONFIG-PERMS: host.json can be read by other users (mode 0644).
@@ -82,7 +154,9 @@ A target is where the **host** forwards a service:
 ### Service names
 
 Lowercase letters, digits and `-`, 1 to 32 characters, starting with a letter or digit. `share`
-names its single service after the target port (`8080`) unless `--name` says otherwise.
+names its single service after the target port (`8080`) unless `--name` says otherwise. A host holds
+at most 64 services: `service add` and `host.json` refuse a 65th, and the app keeps only the first 64
+valid names a host sends.
 
 ## Hosting
 
@@ -104,6 +178,14 @@ Relay: none set
 ```
 
 The Hosting line lists the services sorted by name, not in the order they were added.
+
+The example is the banner in a terminal. The key block (the `Key:` line, the QR code and the link) is
+printed only when stdout is a terminal. The check is for a character device, so `/dev/null` passes it
+too, and keeps nothing. When stdout is not a terminal, as under the systemd unit or launchd, in a pipe
+or in `docker logs`, the banner prints the Hosting, LAN, Internet and Relay lines, and in place of the
+key block the line `The key, QR code and link are not shown because stdout is not a terminal. Run
+"holebridge key" to show them.` `holebridge key` always prints the key block. `share` follows the same
+rule, and its hint says to run it in a terminal, since its temporary key is not kept.
 
 **The QR code and link carry both halves of the key after the `#`:** the 9 symbols and the
 deployment's application key (`https://holebridge.app/k#7KQM4X9TR.<application key>`). Browsers
@@ -217,9 +299,12 @@ One Flutter app for TVs, phones and desktops.
   pairing or handoff, or compiled into a self-built app. The app tries each application key it holds.
   The key part of a key link reads the same way, after the fragment is percent-decoded
   ([security](security.md#the-key)). The application key in a link is always 64 lowercase hex digits.
-- **TV:** choose **Add from phone**. The TV shows a QR code; scan it with a phone that already has
-  the host, pick the host, and the phone sends it, application key included, over your home
-  network. Both must be on the same network
+- **TV:** choose **Add from phone**. The TV shows a QR code, with a countdown of 5 minutes; scan it with a
+  phone that already has the host, pick the host and confirm it with **Send**, and the phone sends it,
+  application key included, over your home network. Both must be on the same network. When the code
+  runs out the TV shows `HB-HANDOFF-EXPIRED` with **Try again**, which shows a new code; leaving the
+  screen cancels the code. The host the TV receives is added under its own name, or under that name with
+  a number after it (such as "Living room 2") when another host has the name, and the TV opens it
   ([handoff](architecture.md#adding-a-host-to-a-tv-handoff)).
 
 The app keeps keys and application keys in secure storage.
@@ -240,9 +325,13 @@ Living room server                                   ● LAN
 - **Route badge:** LAN, Direct or Relay. "Looking for host..." while a lookup runs; "Can't reach
   host" (with its error code) only when a lookup has given up: at once when it fails at once, or
   after at most 60 s when no host answers. The app retries on its own.
-- **Open** loads the service in the in-app browser with the matching scheme
-  ([in-app browser](architecture.md#the-in-app-browser)). On Linux desktop it uses the system
-  browser. On a TV the browser has a D-pad cursor.
+- **Open** loads the service at its address with the matching scheme (`https://` or `http://`). Until the
+  app has a WebView, Open opens the service in the system browser on every platform except a TV. A TV
+  shows the service's address instead ("Address of this service:") and starts no browser, since a TV
+  often has none. The system browser comes with a warning that logins can collide between services.
+  Once a WebView is wired in, Open loads the service in the
+  in-app browser ([in-app browser](architecture.md#the-in-app-browser)), and Linux desktop, which has
+  no WebView, keeps the system browser. On a TV the in-app browser has a D-pad cursor.
 - **Use the native app**, on every web service, copies the address for the service's own app,
   e.g. Jellyfin's TV app.
 - **Copy address** is for non-web services: point an SSH client, database tool or game at it.
@@ -267,3 +356,9 @@ screen; the TV remote reaches the button with the D-pad. **Diagnostics** is a ro
 | **VPN mode** | Android now, iOS from M5: the app works like a VPN app. Every app on the device reaches the services by name (`jellyfin.living-room.internal`), even with HoleBridge closed; nothing else goes through it, and it sends nothing while idle. Takes the device's one VPN slot ([architecture.md](architecture.md#vpn-mode-android-and-ios)). |
 | **Share with my network** | Without VPN mode, per host, off by default: bind `0.0.0.0` instead of `127.0.0.1`, so other devices on this network can use the services. Shows a warning. |
 | **Diagnostics** | The route tried, NAT type, relay status, last error code and versions. **Copy diagnostics** and **Report a problem** (a prefilled GitHub issue) never include keys, addresses or service names. |
+| **Start at login** | Desktop only, off by default: the app starts when you sign in. Not in the app yet, since its package is not approved. |
+
+**Desktop tray** (macOS, Windows and Linux). The app has a tray icon. Its menu lists **Open HoleBridge**, then
+each host with its route (lan, direct, relay, looking or unreachable), then **Quit**. Closing the window hides
+it to the tray and the engine keeps running, so the services stay reachable. **Quit** in the tray stops the
+engine and ends the app. The tray is not started by the app yet.

@@ -6,9 +6,10 @@
 // the server on this node, so the handshakes that reach this node are answered here (router.go). The
 // firewall decides each handshake once. An admitted client gets the server's reply, and a UDX stream on the
 // node's socket is made for it, which the secret stream runs over. The reply also names a holepunch id and the
-// relays the record is stored on. Each admitted handshake has a puncher (setupHolepuncher): a PEER_HOLEPUNCH for
-// its id is answered from the puncher's NAT samples (answerHolepunch), and the puncher punches toward the client
-// when the client asks. Its relay policy (relay.go) names the relay in each reply.
+// relays the record is stored on. Each admitted handshake has a puncher (setupHolepuncher), except on a node under
+// the relay test seam (see below). A PEER_HOLEPUNCH for its id is answered from the puncher's NAT samples
+// (answerHolepunch), and the puncher punches toward the client when the client asks. Its relay policy (relay.go)
+// names the relay in each reply.
 //
 // A node that knows its own address (remoteAddress, as upstream's dht.remoteAddress) replies OPEN and keeps no holepunch
 // for the handshake, as upstream's lib/server.js does: the client connects straight to the node. The stream is claimed
@@ -19,6 +20,8 @@
 // first. A stream that nothing claims is given up when its handshake clears.
 // The test seams take the direct claim out: dht.forceRelay lets only a relay pairing claim the stream, and
 // dht.forcePunch lets only the puncher claim it. Each keeps the reply that a node without its own address gives.
+// A node under dht.forceRelay alone makes no puncher, as upstream's server does with holepunch: false, so a punching
+// client gets no direct path from it.
 package hyperdht
 
 import (
@@ -431,7 +434,11 @@ func (s *Server) admit(kp noise.KeyPair, msg []byte, from *net.UDPAddr, direct b
 			}
 		} else {
 			slot := s.keepHolepunchWith(holepunchID, punchSecret(hash), offer != nil, st, cl)
-			s.setupHolepuncher(slot, &p, st, keys, cl, !forced || punched)
+			// A forced server (the relay test seam) runs no hole-punch responder, as upstream's server does with the option
+			// holepunch: false: a probe finds no puncher and is aborted, and the stream is claimed only by its relay pairing.
+			if !forced || punched {
+				s.setupHolepuncher(slot, &p, st, keys, cl)
+			}
 			if punched {
 				return out
 			}
@@ -540,30 +547,28 @@ func (s *Server) keepHolepunchWith(id uint64, secret [32]byte, relayToken bool, 
 
 // setupHolepuncher makes the puncher of an admitted handshake, as upstream's setupHolepuncher does. The puncher
 // answers the client's probes and punches toward the addresses the client names. Its NAT samples are pings to a
-// few nodes, taken in the background; answerHolepunch waits for them. When claimByPunch is set, the puncher also
-// claims the stream (upstream's onsocket on the puncher's onconnect): a holepunch datagram from an address the client
-// named connects the stream to that address, on the socket it arrived on, and the secret stream runs over it. A
-// forced server leaves the claim to its relay, so claimByPunch is false there unless the punch seam is set too.
-func (s *Server) setupHolepuncher(slot *holepunchSlot, p *NoisePayload, st *udx.Stream, keys secretstream.Keys, cl *streamClaim, claimByPunch bool) {
+// few nodes, taken in the background; answerHolepunch waits for them. The puncher also claims the stream (upstream's
+// onsocket on the puncher's onconnect): a holepunch datagram from an address the client named connects the stream to
+// that address, on the socket it arrived on, and the secret stream runs over it. It is not called for a forced server
+// (dht.forceRelay without dht.forcePunch): that server runs no puncher, so the stream is claimed only by its relay.
+func (s *Server) setupHolepuncher(slot *holepunchSlot, p *NoisePayload, st *udx.Stream, keys secretstream.Keys, cl *streamClaim) {
 	cfg := punchConfig{Pool: s.d.punchPool(), RemoteFirewall: p.Firewall, Gate: s.d.gate(), Sample: s.d.sampleSocket}
-	if claimByPunch {
-		cfg.OnPunchFrom = func(sock punchSocket, from *net.UDPAddr) {
-			if !cl.take() {
-				return
-			}
-			conn, err := punchedConn(st, birthdayOf(sock), uint32(p.UDX.ID), from)
-			if err != nil {
-				st.Destroy()
-				return
-			}
-			s.mu.Lock()
-			hp := slot.p
-			s.mu.Unlock()
-			if hp != nil {
-				hp.destroy() // the stream runs on its socket now: the node's handle or a kept birthday socket
-			}
-			go s.serve(conn, keys, false)
+	cfg.OnPunchFrom = func(sock punchSocket, from *net.UDPAddr) {
+		if !cl.take() {
+			return
 		}
+		conn, err := punchedConn(st, birthdayOf(sock), uint32(p.UDX.ID), from)
+		if err != nil {
+			st.Destroy()
+			return
+		}
+		s.mu.Lock()
+		hp := slot.p
+		s.mu.Unlock()
+		if hp != nil {
+			hp.destroy() // the stream runs on its socket now: the node's handle or a kept birthday socket
+		}
+		go s.serve(conn, keys, false)
 	}
 	hp := newHolepuncher(cfg)
 	sampled := make(chan struct{})

@@ -30,20 +30,22 @@ const hexed = (enc) => ({
 })
 
 // A struct encodes its fields in order. A field with a guard is present only when the guard holds
-// for the fields before it: the handshake's lan, behind flag bit 1.
+// for the fields before it: the handshake's lan, behind flag bit 1. An encoding may also depend on the
+// fields before it: it is called with the message so far as its last argument (the handshake's lan
+// block, whose discoveryPort is behind flag bit 5).
 const field = (name, enc, when) => ({ name, enc, when })
 function struct(...fields) {
   const present = (f, m) => !f.when || f.when(m)
   return {
     preencode(state, m) {
-      for (const f of fields) if (present(f, m)) f.enc.preencode(state, m[f.name])
+      for (const f of fields) if (present(f, m)) f.enc.preencode(state, m[f.name], m)
     },
     encode(state, m) {
-      for (const f of fields) if (present(f, m)) f.enc.encode(state, m[f.name])
+      for (const f of fields) if (present(f, m)) f.enc.encode(state, m[f.name], m)
     },
     decode(state) {
       const m = {}
-      for (const f of fields) if (present(f, m)) m[f.name] = f.enc.decode(state)
+      for (const f of fields) if (present(f, m)) m[f.name] = f.enc.decode(state, m)
       return m
     }
   }
@@ -55,6 +57,7 @@ const hexBuffer = hexed(c.buffer)
 const token = hexed(c.fixed(16))
 
 const FLAG_LAN = 2
+const FLAG_DISCOVERY_PORT = 32
 const service = struct(
   field('name', str),
   field('kind', uint),
@@ -62,11 +65,29 @@ const service = struct(
   field('origins', c.array(str))
 )
 const lan = struct(field('addresses', c.array(str)), field('port', uint))
+const lanWithDiscoveryPort = struct(
+  field('addresses', c.array(str)),
+  field('port', uint),
+  field('discoveryPort', uint)
+)
+// The lan block is picked by the handshake's flags: discoveryPort follows port only when flag bit 5 is set too.
+const lanFor = (flags) => ((flags & FLAG_DISCOVERY_PORT) !== 0 ? lanWithDiscoveryPort : lan)
+const lanBlock = {
+  preencode(state, v, m) {
+    lanFor(m.flags).preencode(state, v)
+  },
+  encode(state, v, m) {
+    lanFor(m.flags).encode(state, v)
+  },
+  decode(state, m) {
+    return lanFor(m.flags).decode(state)
+  }
+}
 const handshake = struct(
   field('version', uint),
   field('flags', uint),
   field('services', c.array(service)),
-  field('lan', lan, (m) => (m.flags & FLAG_LAN) !== 0)
+  field('lan', lanBlock, (m) => (m.flags & FLAG_LAN) !== 0)
 )
 
 const openMsg = struct(field('stream', uint), field('service', str), field('window', uint))
@@ -128,6 +149,47 @@ const VALID = [
         lan: { addresses: ['192.0.2.10', '198.51.100.7'], port: 65535 }
       },
       { version: 1, flags: 3, services: [], lan: { addresses: ['203.0.113.5'], port: 253 } }
+    ]
+  },
+  {
+    name: 'handshake-lan-discovery',
+    index: null,
+    enc: handshake,
+    values: [
+      {
+        version: 1,
+        flags: 34,
+        services: [{ name: 'ssh', kind: 3, port: 22, origins: [] }],
+        lan: { addresses: ['192.0.2.10', '198.51.100.7'], port: 65535, discoveryPort: 27420 }
+      },
+      {
+        version: 1,
+        flags: 39,
+        services: [{ name: 'wiki', kind: 1, port: 443, origins: ['https://wiki.example.com'] }],
+        lan: { addresses: ['203.0.113.5'], port: 253, discoveryPort: 65536 }
+      },
+      // The app's handshake: bit 5 set, no lan block, so the bit alone adds no bytes.
+      { version: 1, flags: 36, services: [] }
+    ]
+  },
+  {
+    // Bit 6 (value 64), the session came through the relay, adds no bytes either: a host handshake with it has the
+    // same layout as one without it, and so does the app's handshake that asks for it.
+    name: 'handshake-relayed',
+    index: null,
+    enc: handshake,
+    values: [
+      // Host, LAN off: resume, datagrams and relayed (1 + 4 + 64).
+      { version: 1, flags: 69, services: [{ name: 'ssh', kind: 3, port: 22, origins: [] }] },
+      // Host, LAN on with the discovery port: resume, lan, datagrams, discovery port and relayed (1 + 2 + 4 + 32 + 64).
+      {
+        version: 1,
+        flags: 103,
+        services: [{ name: 'wiki', kind: 1, port: 443, origins: ['https://wiki.example.com'] }],
+        lan: { addresses: ['203.0.113.5'], port: 253, discoveryPort: 65536 }
+      },
+      // The app's handshake as it will send it: resume, datagrams, discovery port and relayed (1 + 4 + 32 + 64), no lan block.
+      { version: 1, flags: 101, services: [] }
     ]
   },
   {
@@ -271,6 +333,13 @@ for (const { name, index, enc, values } of VALID) {
 }
 
 const openV1 = encodeHex(openMsg, { stream: 252, service: 'ssh', window: WINDOW_2MIB })
+// A handshake with a lan block and no discovery port: the frame of flags 2, which every v1 peer reads.
+const lanV1 = encodeHex(handshake, {
+  version: 1,
+  flags: 2,
+  services: [],
+  lan: { addresses: ['203.0.113.5'], port: 253 }
+})
 
 // Each invalid frame must be malformed for the reason its error names. The reference shows the
 // defect: it throws, leaves bytes unread, or decodes a value the protocol does not allow.
@@ -301,6 +370,25 @@ const invalid = [
     defect: (hex) => {
       const r = inspect(handshake, hex)
       return r.unread === 0 && r.value.services.some((s) => s.kind > 4)
+    }
+  },
+  {
+    // Flags 34 promise a discovery port after the lan port, and the frame ends before it.
+    name: 'handshake-lan-discovery',
+    index: null,
+    hex: '0122' + lanV1.slice(4),
+    error: 'truncated',
+    defect: (hex) => inspect(handshake, hex).error === 'Out of bounds'
+  },
+  {
+    // A discovery port after the lan block of flags 2, which has no bit 5: the bytes are trailing.
+    name: 'handshake-lan-discovery',
+    index: null,
+    hex: lanV1 + encodeHex(uint, 27420),
+    error: 'trailing bytes',
+    defect: (hex) => {
+      const r = inspect(handshake, hex)
+      return r.unread > 0 && r.value.lan !== undefined && !('discoveryPort' in r.value.lan)
     }
   },
   {

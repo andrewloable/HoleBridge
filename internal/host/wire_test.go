@@ -532,6 +532,48 @@ func TestLANHandshakeCarriesFlagAndPort(t *testing.T) {
 	}
 }
 
+// The LAN block carries the configured discovery port, and the flag that says so, only to an app whose handshake
+// sets FlagDiscoveryPort. An app that does not set it gets the block without the port.
+func TestLANHandshakeDiscoveryPortForAppThatSetsFlag(t *testing.T) {
+	cases := []struct {
+		name     string
+		appFlags uint64
+		want     bool
+	}{
+		{"app sets the flag", protocol.FlagResume | protocol.FlagDatagrams | protocol.FlagDiscoveryPort, true},
+		{"app does not set the flag", protocol.FlagResume | protocol.FlagDatagrams, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			cfg := r.hostConfig(t, echoServices(t), nil)
+			on := true
+			cfg.LAN = config.LANConfig{Enabled: &on, DiscoveryPort: 4243, Port: 4242}
+			h := r.newWireHost(t, cfg, nil)
+			hostSide, appSide := r.lanPair(t, kpOf(r.clientKey))
+			serveConn(t, h, hostSide)
+
+			hs := rawOver(t, appSide, tc.appFlags, nil).handshake
+			if hs.Flags&protocol.FlagLAN == 0 || hs.LAN == nil {
+				t.Fatalf("flags = %d, LAN block present %v; want the LAN flag and a LAN block", hs.Flags, hs.LAN != nil)
+			}
+			if hs.LAN.Port != 4242 {
+				t.Errorf("LAN port = %d, want 4242", hs.LAN.Port)
+			}
+			if got := hs.Flags&protocol.FlagDiscoveryPort != 0; got != tc.want {
+				t.Errorf("flags = %d, discovery port flag %v; want %v", hs.Flags, got, tc.want)
+			}
+			wantPort := uint64(0)
+			if tc.want {
+				wantPort = 4243
+			}
+			if hs.LAN.DiscoveryPort != wantPort {
+				t.Errorf("LAN discovery port = %d, want %d", hs.LAN.DiscoveryPort, wantPort)
+			}
+		})
+	}
+}
+
 // The LAN listener admits only the client key pair, as the DHT firewall does (docs/architecture.md, LAN route).
 // A secret stream proven with another key is closed, and its app gets no handshake.
 func TestServeConnRefusesOtherKey(t *testing.T) {

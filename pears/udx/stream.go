@@ -6,6 +6,7 @@
 package udx
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -349,7 +350,7 @@ func (st *Stream) onData(seq uint32, typ uint8, payload []byte) {
 			st.oooBytes -= uint32(len(r.payload))
 			st.deliver(r.typ, r.payload)
 		}
-	case seq > st.rcvNxt:
+	case seqDiff(seq, st.rcvNxt) > 0:
 		if _, dup := st.ooo[seq]; !dup && (typ&FlagData == 0 || uint32(len(payload)) <= st.freeSpace()) {
 			st.ooo[seq] = rxPkt{typ: typ, payload: payload}
 			st.oooBytes += uint32(len(payload))
@@ -384,7 +385,8 @@ func (st *Stream) sendAck() {
 // one packet.
 func (st *Stream) sackRanges() []byte {
 	var out []byte
-	seqs := slices.Sorted(maps.Keys(st.ooo))
+	seqs := slices.Collect(maps.Keys(st.ooo))
+	slices.SortFunc(seqs, func(a, b uint32) int { return cmp.Compare(a-st.rcvNxt, b-st.rcvNxt) })
 	for i := 0; i < len(seqs) && len(out)+8 <= mss; {
 		start, end := seqs[i], seqs[i]+1
 		for i++; i < len(seqs) && seqs[i] == end; i++ {

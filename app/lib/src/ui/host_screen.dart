@@ -25,6 +25,7 @@ class HostScreen extends StatefulWidget {
     required this.hostId,
     this.vpnMode = false,
     this.onOpenSettings,
+    this.onOpenService,
     super.key,
   });
 
@@ -42,6 +43,11 @@ class HostScreen extends StatefulWidget {
 
   /// Runs when the Settings button in the app bar is pressed. Null hides the button.
   final VoidCallback? onOpenSettings;
+
+  /// Runs when Open or Try opening is pressed on a tile, with the service as the tile shows it at that press
+  /// (its port and kind are current; nothing is kept between presses). Null disables both buttons, as when
+  /// the app has no browser to open the service in.
+  final void Function(ServiceView service)? onOpenService;
 
   @override
   State<HostScreen> createState() => _HostScreenState();
@@ -101,6 +107,7 @@ class _HostScreenState extends State<HostScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final view = widget.controller.view(widget.hostId);
+        final onOpenService = widget.onOpenService;
         return Scaffold(
           appBar: AppBar(
             title: Text(_name),
@@ -125,6 +132,9 @@ class _HostScreenState extends State<HostScreen> {
                   hostName: _name,
                   vpnMode: widget.vpnMode,
                   onSetPort: (port) => _setPort(service.name, port),
+                  onOpen: onOpenService == null
+                      ? null
+                      : () => onOpenService(service),
                 ),
             ],
           ),

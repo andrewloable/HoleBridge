@@ -23,20 +23,22 @@ type frame struct {
 
 // frameTypes gives the Go type each frame name decodes into.
 var frameTypes = map[string]any{
-	"handshake":          Handshake{},
-	"handshake-lan":      Handshake{},
-	"open":               Open{},
-	"opened":             Opened{},
-	"reject":             Reject{},
-	"data":               Data{},
-	"window":             Window{},
-	"close":              Close{},
-	"reattach":           Reattach{},
-	"reattached":         Reattached{},
-	"services":           Services{},
-	"flow":               Flow{},
-	"datagram":           Datagram{},
-	"unordered-datagram": Datagram{},
+	"handshake":               Handshake{},
+	"handshake-lan":           Handshake{},
+	"handshake-lan-discovery": Handshake{},
+	"handshake-relayed":       Handshake{},
+	"open":                    Open{},
+	"opened":                  Opened{},
+	"reject":                  Reject{},
+	"data":                    Data{},
+	"window":                  Window{},
+	"close":                   Close{},
+	"reattach":                Reattach{},
+	"reattached":              Reattached{},
+	"services":                Services{},
+	"flow":                    Flow{},
+	"datagram":                Datagram{},
+	"unordered-datagram":      Datagram{},
 }
 
 // frameErrors maps the error names in frames.json to the error each invalid frame must return.

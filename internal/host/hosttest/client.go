@@ -41,11 +41,12 @@ const (
 // Client is one connected app-role session to a host. Its streams outlive a dropped connection: Drop ends the
 // connection, and Reconnect runs a new one whose session takes the streams over.
 type Client struct {
-	dht      *hyperdht.DHT // the node Connect dialled, for Reconnect; nil for Attach
-	hostPub  [32]byte
-	clientKP ed25519.PrivateKey
-	sess     *mux.Session // the app session; it keeps its streams when its connection drops
-	cur      *connection  // the connection the session runs on now
+	dht       *hyperdht.DHT // the node Connect dialled, for Reconnect; nil for Attach
+	hostPub   [32]byte
+	clientKP  ed25519.PrivateKey
+	sess      *mux.Session // the app session; it keeps its streams when its connection drops
+	cur       *connection  // the connection the session runs on now
+	oldTokens [][16]byte   // the resume tokens of the connections that Reconnect replaced
 }
 
 // connection is one connection of a client: its secret stream, its holebridge channel and the channel's
@@ -61,6 +62,8 @@ type connection struct {
 	servs  chan []protocol.Service // the services lists the host pushed, message 8, for NextServices
 	closed chan struct{}           // closed when the channel closes
 	once   sync.Once
+	tokMu  sync.Mutex
+	tokens [][16]byte // the resume tokens the host sent in opened messages on this connection
 }
 
 // Connect dials the host whose public key is hostPub over dht, proving clientKP, and returns the client
@@ -197,6 +200,11 @@ func (k *connection) queueServices(list []protocol.Service) {
 func (k *connection) receive(index int) func([]byte) {
 	return func(payload []byte) {
 		msg, err := protocol.Decode(index, payload)
+		if o, ok := msg.(protocol.Opened); ok && err == nil {
+			k.tokMu.Lock()
+			k.tokens = append(k.tokens, o.Token)
+			k.tokMu.Unlock()
+		}
 		if d, ok := msg.(protocol.Datagram); ok && err == nil {
 			k.queue(d)
 			return
@@ -237,6 +245,15 @@ func (c *Client) Send(msg any) error {
 // Handshake returns the handshake the host sent when the channel opened.
 func (c *Client) Handshake() protocol.Handshake {
 	return c.cur.hs
+}
+
+// ResumeTokens returns every resume token the host sent in an opened message to c, in order: those of the connections
+// that Reconnect replaced, then those of the current one. A resume token is a secret. This is a test helper, and no
+// test may print a token.
+func (c *Client) ResumeTokens() [][16]byte {
+	c.cur.tokMu.Lock()
+	defer c.cur.tokMu.Unlock()
+	return append(append([][16]byte(nil), c.oldTokens...), c.cur.tokens...)
 }
 
 // Open asks the host for a stream to service and returns it once the host has answered opened. A host

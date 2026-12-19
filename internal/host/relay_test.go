@@ -3,15 +3,18 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/andrewloable/HoleBridge/internal/errs"
 	"github.com/andrewloable/HoleBridge/internal/keys"
+	"github.com/andrewloable/HoleBridge/internal/protocol"
 	"github.com/andrewloable/HoleBridge/internal/relay"
 	"github.com/andrewloable/HoleBridge/internal/testvec"
 	"github.com/andrewloable/HoleBridge/pears/dhtrpc"
@@ -252,4 +255,102 @@ func TestRelayedClientWithSameRelayKeyConnects(t *testing.T) {
 	awaitSession(t, h, "a relayed session with one stream", func(s Session) bool {
 		return s.Route == "relay" && s.Streams == 1
 	})
+}
+
+// relayedBit is handshake flag bit 6 (value 64): the session came through the relay (docs/architecture.md, Encoding;
+// decisions D39). The IMPL task adds protocol.FlagRelayed; this test pins the wire value with the literal.
+const relayedBit uint64 = 64
+
+// relayedRawApp sets up a session that comes through a relay pairing, as TestSessionsLabelsRelayedSession does: a
+// holebridge relay on its own node, and the host and the app on DHT nodes that take the relay path only. The app is
+// a raw app whose handshake carries appFlags. It returns the host and the raw app once the host's handshake has
+// arrived. The dial is the one dialThroughRelay makes, with the same retries.
+func (r *rig) relayedRawApp(t *testing.T, appFlags uint64) (*Host, *rawApp) {
+	t.Helper()
+	relayKey := keys.Generate()
+	d, err := keys.DeriveRelay(relayKey, r.appKey)
+	if err != nil {
+		t.Fatalf("DeriveRelay: %v", err)
+	}
+	member := kpOf(d.Member)
+	relayPub := [32]byte(d.Server.Public().(ed25519.PublicKey))
+
+	relayDHT := newTestDHT(t, r.tn, nil)
+	relayCtx, cancelRelay := context.WithCancel(context.Background())
+	t.Cleanup(cancelRelay)
+	if _, err := relay.Run(relayCtx, relayKey, r.appKey, relayDHT, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatalf("relay.Run: %v", err)
+	}
+	hostDHT := newTestDHT(t, r.tn, &member)
+	appDHT := newTestDHT(t, r.tn, &member)
+	hyperdht.ForceRelayForTest(t, hostDHT)
+	hyperdht.ForceRelayForTest(t, appDHT)
+
+	h := r.newWireHost(t, r.hostConfig(t, echoServices(t), nil), func(o *Options) { o.DHT = hostDHT })
+	r.runWire(t, h)
+
+	kp := kpOf(r.clientKey)
+	policy := func(bool) *[32]byte { return &relayPub }
+	deadline := time.Now().Add(readWait)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), readWait)
+		conn, err := appDHT.Connect(ctx, r.hostPub, hyperdht.ConnectOptions{KeyPair: &kp, RelayThrough: policy})
+		cancel()
+		if err == nil {
+			return h, rawOver(t, conn, appFlags, nil)
+		}
+		failIfStub(t, err)
+		if time.Now().After(deadline) {
+			t.Fatalf("Connect through the relay: %v", err)
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// TestHandshakeRelayedFlag: the host sets handshake flag bit 6 only for a session that came through a relay pairing,
+// and only when the app's handshake set bit 6 too (docs/architecture.md, Encoding; decisions D39). The resume and
+// datagram bits of the host's handshake stay as they are. Each case also waits for the route the host lists the
+// session on, so a case whose setup is not what its name says fails by itself.
+func TestHandshakeRelayedFlag(t *testing.T) {
+	const base = protocol.FlagResume | protocol.FlagDatagrams
+	cases := []struct {
+		name      string
+		relayed   bool   // the session comes through a relay pairing
+		appFlags  uint64 // the app's handshake flags
+		wantRoute string // the route the host lists the session on
+		wantBit   bool   // the host's handshake carries bit 6
+	}{
+		{"relayed, app asked", true, base | relayedBit, "relay", true},
+		{"relayed, app did not ask", true, base, "relay", false},
+		{"direct, app asked", false, base | relayedBit, "direct", false},
+		{"direct, app did not ask", false, base, "direct", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t)
+			var h *Host
+			var a *rawApp
+			if tc.relayed {
+				h, a = r.relayedRawApp(t, tc.appFlags)
+			} else {
+				h = r.newWireHost(t, r.hostConfig(t, echoServices(t), nil), nil)
+				r.runWire(t, h)
+				a = r.rawConnect(t, tc.appFlags)
+			}
+			s := awaitSession(t, h, "the session on route "+tc.wantRoute, func(s Session) bool {
+				return s.Route == tc.wantRoute
+			})
+			hs := a.handshake
+			if hs.Version != 1 {
+				t.Fatalf("host handshake version = %d, want 1", hs.Version)
+			}
+			if got := hs.Flags & base; got != base {
+				t.Fatalf("host handshake flags = %d: resume and datagram bits %d, want %d", hs.Flags, got, base)
+			}
+			if got := hs.Flags&relayedBit != 0; got != tc.wantBit {
+				t.Fatalf("host handshake flags = %d: relayed bit (value 64) set %v, want %v; app handshake flags = %d, session route %s",
+					hs.Flags, got, tc.wantBit, tc.appFlags, s.Route)
+			}
+		})
+	}
 }

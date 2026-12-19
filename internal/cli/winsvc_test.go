@@ -1,10 +1,18 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/andrewloable/HoleBridge/internal/links"
+	"github.com/andrewloable/HoleBridge/internal/log"
 )
 
 // serviceTimeout bounds each wait in the service tests, so a stub that never returns fails the test instead of
@@ -231,6 +239,113 @@ func TestServiceHostFailsWhileStopping(t *testing.T) {
 	r := s.wait()
 	if !r.svcSpecificEC || r.exitCode == 0 {
 		t.Errorf("serveHost returned svcSpecificEC=%v, exitCode=%d; want true and a non-zero code", r.svcSpecificEC, r.exitCode)
+	}
+}
+
+// TestHostCmdHandsOverToServiceHost checks that hostCmd runs serviceHost, when it is set, with the same arguments and
+// returns its error, so the Windows service override does not depend on the order in which init functions run.
+func TestHostCmdHandsOverToServiceHost(t *testing.T) {
+	prev := serviceHost
+	t.Cleanup(func() { serviceHost = prev })
+	want := errors.New("service host ran")
+	var gotArgs []string
+	var gotDir string
+	serviceHost = func(args []string, env Env, configDir string) error {
+		gotArgs, gotDir = args, configDir
+		return want
+	}
+	err := hostCmd([]string{"x"}, Env{}, "dir")
+	if err != want {
+		t.Fatalf("hostCmd returned %v; want the error of serviceHost", err)
+	}
+	if len(gotArgs) != 1 || gotArgs[0] != "x" || gotDir != "dir" {
+		t.Errorf("serviceHost got args %v and config dir %q; want [x] and dir", gotArgs, gotDir)
+	}
+}
+
+// TestServiceEventWriterSendsEachLine checks that each Write of the Event Log writer is one line, sent without its
+// trailing newline. The service's logger writes one record per Write, so each record is one Event Log entry.
+func TestServiceEventWriterSendsEachLine(t *testing.T) {
+	var got []string
+	w := eventWriter(func(line string) { got = append(got, line) })
+	for _, p := range []string{"a=1\n", "b=2\n"} {
+		if n, err := w.Write([]byte(p)); n != len(p) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v; want %d, nil", p, n, err, len(p))
+		}
+	}
+	if want := []string{"a=1", "b=2"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q; want %q", got, want)
+	}
+}
+
+// TestServiceEnvDiscardsStdoutAndLogsStderr checks the Env a service host runs under. Standard output is discarded,
+// so the banner, which prints the application key, never reaches the Event Log; standard error is the log. The other
+// settings of the Env are kept.
+func TestServiceEnvDiscardsStdoutAndLogsStderr(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	var logged []string
+	base := Env{
+		Stdout:   &stdout,
+		Stderr:   &stderr,
+		Getenv:   func(string) string { return "kept" },
+		Now:      time.Now,
+		LogLevel: slog.LevelWarn,
+	}
+	env := serviceEnv(base, eventWriter(func(line string) { logged = append(logged, line) }))
+	fmt.Fprintln(env.Stdout, "Key: 7KQ-M4X-9TR")
+	fmt.Fprintln(env.Stderr, "log line")
+	if want := []string{"log line"}; !slices.Equal(logged, want) {
+		t.Errorf("the Event Log got %q; want %q (the banner must not reach it)", logged, want)
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("the service Env still writes to the original streams (stdout %q, stderr %q)", stdout.String(), stderr.String())
+	}
+	if env.LogLevel != slog.LevelWarn || env.Getenv("x") != "kept" || env.Now == nil {
+		t.Error("serviceEnv changed a setting that it should keep")
+	}
+}
+
+// loggingRunner is a hostRunner that writes one record through the request's logger, with the application key and
+// the host key as Secret values. It starts no network node.
+type loggingRunner struct{}
+
+func (loggingRunner) Start(ctx context.Context, req hostRequest) (runningHost, error) {
+	req.Logger.Info("host started", "services", len(req.Config.Services),
+		"appkey", log.NewSecret(req.AppKey), "hostkey", log.NewSecret(req.Config.Key))
+	return &fakeRunningHost{ctx: ctx}, nil
+}
+
+// TestServiceBannerNeverReachesTheEventLog runs the host command under the service Env. The banner of the command
+// holds the host key and the application key, so none of them may reach the Event Log, while the record the runner
+// logged does, with its secrets redacted.
+func TestServiceBannerNeverReachesTheEventLog(t *testing.T) {
+	interruptedHost(t)
+	dir := shortDir(t)
+	writeHostJSON(t, dir, keyHostJSON)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+
+	var logged []string
+	env := serviceEnv(Env{Getenv: func(string) string { return "" }, Now: time.Now},
+		eventWriter(func(line string) { logged = append(logged, line) }))
+	if err := hostWith(loggingRunner{})(nil, env, dir); err != nil {
+		t.Fatalf("host: %v", err)
+	}
+	got := strings.Join(logged, "\n")
+	if !strings.Contains(got, "host started") {
+		t.Fatalf("the logged record did not reach the Event Log: %q", got)
+	}
+	if !strings.Contains(got, "appkey=[redacted]") || !strings.Contains(got, "hostkey=[redacted]") {
+		t.Errorf("the Event Log does not show the keys redacted: %q", got)
+	}
+	for what, secret := range map[string]string{
+		"the host key with its dashes": "7KQ-M4X-9TR",
+		"the host key":                 "7KQM4X9TR",
+		"the key link of the banner":   links.KeyLink(links.DefaultBase, "7KQM4X9TR", appKey),
+	} {
+		if strings.Contains(got, secret) {
+			t.Errorf("the Event Log holds %s: %q", what, got)
+		}
 	}
 }
 

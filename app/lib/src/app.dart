@@ -3,10 +3,19 @@
 // AppController owns every engine request, and the screens take what they need from it.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'app_controller.dart';
+import 'browser/browser_mode.dart';
+import 'browser/browser_screen.dart';
+import 'browser/cert_trust.dart';
+import 'browser/origin_map.dart';
+import 'browser/platform_adapter.dart';
+import 'browser/profiles.dart';
 import 'engine/engine_host.dart';
 import 'engine/ipc_codec.dart' show IpcDesync;
 import 'engine/lifecycle.dart';
@@ -15,8 +24,10 @@ import 'tv/tv_focus.dart';
 import 'ui/add_host_screen.dart';
 import 'ui/diagnostics_screen.dart';
 import 'ui/error_view.dart';
+import 'ui/handoff_tv_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/host_screen.dart';
+import 'ui/service_tile.dart' show vpnNameOf;
 import 'ui/settings_screen.dart';
 import 'vpn/vpn_mode_control.dart';
 
@@ -47,6 +58,30 @@ class _VpnNotReady implements VpnState, VpnModeControl {
   Future<void> disable() async {}
 }
 
+/// Stands in for the WebView adapter until HoleBridge-hb5.8.22 (the owner's choice of WebView plugin) lands.
+/// No platform has a WebView yet, so the browser mode is system (_HoleBridgeAppState._browserMode) and the
+/// browser screen never asks for a profile or a view. If it asks anyway, these throw, and the screen shows
+/// its own "Could not open this service." instead of crashing.
+const _noWebViewMessage = 'no WebView adapter yet (HoleBridge-hb5.8.22)';
+
+BrowserWebView _noWebView(Object? profile, WebViewHandlers handlers) =>
+    throw UnsupportedError(_noWebViewMessage);
+
+Future<Object> _noStore(String storeId) => throw UnsupportedError(_noWebViewMessage);
+
+/// Opens a service's address in the system browser (BrowserScreen.launchExternal).
+Future<bool> _launchExternal(Uri url) => launchUrl(url, mode: LaunchMode.externalApplication);
+
+/// Draws the handoff link of Add from phone as a QR code (HandoffQrBuilder). Black modules on white, with a
+/// quiet zone of white around them, so a phone camera reads it on a TV's dark theme. The link is only the
+/// data: the label stays the default, never the link, and nothing shows it as text.
+Widget _handoffQr(BuildContext context, String link) => QrImageView(
+  data: link,
+  size: 280,
+  padding: const EdgeInsets.all(16),
+  backgroundColor: Colors.white,
+);
+
 /// Where the engine is: starting, running, or failed to start.
 enum _Engine { starting, running, failed }
 
@@ -61,6 +96,7 @@ class HoleBridgeApp extends StatefulWidget {
     required this.host,
     required this.store,
     required this.platform,
+    this.detectTv,
   });
 
   final EngineHost host;
@@ -68,6 +104,10 @@ class HoleBridgeApp extends StatefulWidget {
 
   /// The platform family the engine lifecycle follows.
   final Platform platform;
+
+  /// Asks whether this device is an Android TV (lib/src/tv/tv_detect.dart). Null, the default, means not a TV.
+  /// The answer is read once, at start, and a failed or slow answer (over 2 s) counts as not a TV.
+  final Future<bool> Function()? detectTv;
 
   @override
   State<HoleBridgeApp> createState() => _HoleBridgeAppState();
@@ -100,6 +140,22 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     unawaited(_start());
   }
 
+  /// Whether this device is a TV. It is set in _start, before the first screen shows, so the add-host screen
+  /// and the browser mode are built with the answer.
+  bool _isTv = false;
+
+  /// Asks whether this device is a TV. Without a detect function it is false. A detect that throws, or
+  /// takes more than 2 s, is false too, so a missing or slow answer never holds the first screen.
+  Future<bool> _detectTv() async {
+    final detect = widget.detectTv;
+    if (detect == null) return false;
+    try {
+      return await detect().timeout(const Duration(seconds: 2), onTimeout: () => false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Starts the engine. The observer and the listener are added only after the start succeeds, so a
   /// failed start has no lifecycle calls waiting to reach the engine.
   Future<void> _start() async {
@@ -111,6 +167,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       if (mounted) _engine.value = _Engine.failed;
       return;
     }
+    _isTv = await _detectTv();
     if (!mounted) return;
     _started = true;
     if (!_observing) {
@@ -159,12 +216,89 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   /// Pushes the settings route. The Settings buttons of the home and host screens call it.
   void _openSettings() => unawaited(_navigator.currentState?.pushNamed<void>('/settings'));
 
+  /// Pushes the TV handoff screen of Add from phone (docs/architecture.md#adding-a-host-to-a-tv-handoff). The
+  /// add-host screens offer Add from phone only on a TV, and only once the engine runs, so the client is there;
+  /// a press with the engine not running does nothing.
+  void _openHandoff() {
+    final navigator = _navigator.currentState;
+    if (navigator == null || _engine.value != _Engine.running) return;
+    final client = _controller.engineClient;
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => HandoffTvScreen(
+            client: client,
+            controller: _controller,
+            store: widget.store,
+            hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+            qrBuilder: _handoffQr,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The browser mode of this device (docs/architecture.md#the-in-app-browser). Without a WebView every platform
+  /// gets system, so a web service opens in the system browser, except a TV, which gets addressOnly and shows
+  /// the address instead.
+  BrowserMode get _browserMode => modeFor(
+    platformCaps(
+      platform: defaultTargetPlatform,
+      isTv: _isTv,
+      webViewAvailable: false,
+      perServiceStorage: false,
+    ),
+  );
+
+  /// The stored host with id [hostId], or null when it is not stored.
+  Future<Host?> _hostOf(String hostId) async {
+    for (final host in await widget.store.hosts()) {
+      if (host.id == hostId) return host;
+    }
+    return null;
+  }
+
+  /// Pushes the browser screen for one service of host [hostId]. Each tap builds the screen from [service], the
+  /// service as the host screen shows it at that tap, and nothing is kept: the browser screen does not follow a
+  /// later change of the port or the VPN name, so the next tap shows the current one.
+  Future<void> _openService(String hostId, ServiceView service) async {
+    final navigator = _navigator.currentState;
+    if (navigator == null) return;
+    String? vpnName;
+    if (_vpn.enabled) {
+      final host = await _hostOf(hostId);
+      if (host == null || !mounted) return;
+      vpnName = vpnNameOf(service.name, host.name);
+    }
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BrowserScreen(
+            hostId: hostId,
+            service: service,
+            mode: _browserMode,
+            tryOpening: service.kind == 'unknown',
+            // No page loads without a WebView, so no link is mapped yet. The host's LAN addresses and the
+            // services' origins belong here once the WebView arrives (HoleBridge-hb5.8.22).
+            originContext: const OriginContext(lanAddresses: [], services: [], vpnMode: false),
+            vpnName: vpnName,
+            profiles: PlatformProfiles(_noStore),
+            trust: CertTrust(widget.store),
+            createWebView: _noWebView,
+            launchExternal: _launchExternal,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _hostScreen(String hostId) => HostScreen(
     controller: _controller,
     store: widget.store,
     hostId: hostId,
     vpnMode: _vpn.enabled,
     onOpenSettings: _openSettings,
+    onOpenService: (service) => unawaited(_openService(hostId, service)),
   );
 
   /// The first screen: the spinner until the engine runs, then the home screen. While the engine is down
@@ -172,13 +306,14 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   Widget _home() => ValueListenableBuilder<_Engine>(
     valueListenable: _engine,
     builder: (context, engine, _) => switch (engine) {
-      _Engine.starting || _Engine.failed => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
+      _Engine.starting ||
+      _Engine.failed => const Scaffold(body: Center(child: CircularProgressIndicator())),
       _Engine.running => HomeScreen(
         controller: _controller,
         store: widget.store,
+        isTv: _isTv,
         hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+        onAddFromPhone: _isTv ? _openHandoff : null,
         onOpenSettings: _openSettings,
       ),
     },
@@ -220,7 +355,9 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       '/add-host' => AddHostScreen(
         controller: _controller,
         store: widget.store,
+        isTv: _isTv,
         hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+        onAddFromPhone: _isTv ? _openHandoff : null,
         onOpenSettings: _openSettings,
       ),
       '/diagnostics' => _DiagnosticsPage(controller: _controller, store: widget.store),

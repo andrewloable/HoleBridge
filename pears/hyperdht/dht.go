@@ -13,7 +13,6 @@ import (
 	"errors"
 	"net"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/andrewloable/HoleBridge/pears/dhtrpc"
@@ -73,9 +72,11 @@ func (d *DHT) gate() *randomGate {
 }
 
 // ForceRelayForTest is the relay test seam (dht.forceRelay) for packages outside this one. After the call, every
-// connect and server of d claims its streams only through a relay pairing, never on the direct path. Call it
-// before d connects or listens. The testing.TB argument marks it as test-only, as NewTestnet does.
-func ForceRelayForTest(t testing.TB, d *DHT) {
+// connect and server of d claims its streams only through a relay pairing, never on the direct path. A forced node
+// also runs no hole-punch responder, so a punching client gets no direct path from it. Call it before d connects or
+// listens. The t argument marks it as test-only, as NewTestnet does: a *testing.T or
+// *testing.B is passed for it, and the production binary never imports testing.
+func ForceRelayForTest(t interface{ Helper() }, d *DHT) {
 	t.Helper()
 	d.forceRelay = true
 }

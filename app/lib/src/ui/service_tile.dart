@@ -45,7 +45,7 @@ class ServiceTile extends StatelessWidget {
   /// The address that Copy address copies: the VPN name with VPN mode on, else `127.0.0.1:<port>`. Null
   /// without VPN mode while no local port is bound.
   String? get _address {
-    if (vpnMode) return '${service.name}.${_vpnHostLabel(hostName)}.internal';
+    if (vpnMode) return vpnNameOf(service.name, hostName);
     final port = service.port;
     return port == null ? null : '127.0.0.1:$port';
   }
@@ -111,6 +111,11 @@ class ServiceTile extends StatelessWidget {
     );
   }
 }
+
+/// The VPN name of [service] on the host called [hostName]: `<service>.<host>.internal`, with the host label
+/// of [_vpnHostLabel]. Copy address copies it with VPN mode on, and the browser screen opens it there.
+String vpnNameOf(String service, String hostName) =>
+    '$service.${_vpnHostLabel(hostName)}.internal';
 
 /// The host label of a VPN name: the host's name lowercased, each run of characters other than a to z and
 /// 0 to 9 replaced by one dash, with dashes trimmed at the ends (spec/ipc.md, decided point 7).

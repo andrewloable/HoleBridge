@@ -120,16 +120,33 @@ Future<_Harness> _started({String name = _hostName}) async {
 }
 
 /// The host screen for [h], in a MaterialApp.
-Widget _screen(_Harness h, {bool vpnMode = false}) {
+Widget _screen(
+  _Harness h, {
+  bool vpnMode = false,
+  void Function(ServiceView service)? onOpenService,
+}) {
   return MaterialApp(
-    home: HostScreen(controller: h.controller, store: h.store, hostId: h.hostId, vpnMode: vpnMode),
+    home: HostScreen(
+      controller: h.controller,
+      store: h.store,
+      hostId: h.hostId,
+      vpnMode: vpnMode,
+      onOpenService: onOpenService,
+    ),
   );
 }
 
 /// Pumps the screen for [h] and fails at once if it does not build, so a build error is the failure that
 /// is reported, not the finders that run after it.
-Future<void> _pumpScreen(WidgetTester tester, _Harness h, {bool vpnMode = false}) async {
-  await tester.pumpWidget(_screen(h, vpnMode: vpnMode));
+Future<void> _pumpScreen(
+  WidgetTester tester,
+  _Harness h, {
+  bool vpnMode = false,
+  void Function(ServiceView service)? onOpenService,
+}) async {
+  await tester.pumpWidget(
+    _screen(h, vpnMode: vpnMode, onOpenService: onOpenService),
+  );
   expect(tester.takeException(), isNull, reason: 'the host screen builds');
 }
 
@@ -385,6 +402,155 @@ void main() {
       await tester.tap(_inTile('ssh', find.text('Copy address')));
       await tester.pumpAndSettle();
       expect(copied, 'ssh.living-room.internal');
+    });
+
+    group('Open and Try opening', () {
+      testWidgets(
+        'with onOpenService set, Open on the https tile web calls it once, with the service named web',
+        (tester) async {
+          _tallSurface(tester);
+          final h = await _started();
+          final opened = <ServiceView>[];
+          await _pumpScreen(tester, h, onOpenService: opened.add);
+          h.host.deliver(
+            encode(
+              ServicesEvent(host: _hostName, list: _services, ports: _ports),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(_inTile('web', find.text('Open')));
+          await tester.pumpAndSettle();
+
+          expect(opened.map((service) => service.name).toList(), ['web']);
+          expect(opened.single.kind, 'https');
+          expect(
+            opened.single.port,
+            8443,
+            reason: 'the service as the tile shows it at the tap',
+          );
+        },
+      );
+
+      testWidgets(
+        'Try opening on the unknown tile misc calls onOpenService with the service named misc',
+        (tester) async {
+          _tallSurface(tester);
+          final h = await _started();
+          final opened = <ServiceView>[];
+          await _pumpScreen(tester, h, onOpenService: opened.add);
+          h.host.deliver(
+            encode(
+              ServicesEvent(host: _hostName, list: _services, ports: _ports),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(_inTile('misc', find.text('Try opening')));
+          await tester.pumpAndSettle();
+
+          expect(opened.map((service) => service.name).toList(), ['misc']);
+          expect(opened.single.kind, 'unknown');
+        },
+      );
+
+      testWidgets(
+        'with onOpenService null, Open and Try opening are disabled',
+        (tester) async {
+          _tallSurface(tester);
+          final h = await _started();
+          await _pumpScreen(tester, h);
+          h.host.deliver(
+            encode(
+              ServicesEvent(host: _hostName, list: _services, ports: _ports),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            tester
+                .widget<TextButton>(
+                  _inTile('web', find.widgetWithText(TextButton, 'Open')),
+                )
+                .onPressed,
+            isNull,
+            reason: 'Open is disabled without a browser',
+          );
+          expect(
+            tester
+                .widget<TextButton>(
+                  _inTile(
+                    'misc',
+                    find.widgetWithText(TextButton, 'Try opening'),
+                  ),
+                )
+                .onPressed,
+            isNull,
+            reason: 'Try opening is disabled without a browser',
+          );
+        },
+      );
+
+      testWidgets(
+        'Open on the http tile jellyfin calls onOpenService with the service named jellyfin',
+        (tester) async {
+          _tallSurface(tester);
+          final h = await _started();
+          final opened = <ServiceView>[];
+          await _pumpScreen(tester, h, onOpenService: opened.add);
+          h.host.deliver(
+            encode(
+              ServicesEvent(host: _hostName, list: _services, ports: _ports),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(_inTile('jellyfin', find.text('Open')));
+          await tester.pumpAndSettle();
+
+          expect(opened.map((service) => service.name).toList(), ['jellyfin']);
+          expect(opened.single.kind, 'http');
+        },
+      );
+
+      testWidgets(
+        'each tap passes the service as the tile holds it then, after its port changes',
+        (tester) async {
+          _tallSurface(tester);
+          final h = await _started();
+          final opened = <ServiceView>[];
+          await _pumpScreen(tester, h, onOpenService: opened.add);
+          h.host.deliver(
+            encode(
+              ServicesEvent(host: _hostName, list: _services, ports: _ports),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(_inTile('web', find.text('Open')));
+          await tester.pumpAndSettle();
+
+          h.host.deliver(
+            encode(
+              ServicesEvent(
+                host: _hostName,
+                list: _services,
+                ports: [
+                  for (final port in _ports)
+                    PortBinding(
+                      service: port.service,
+                      port: port.service == 'web' ? 9443 : port.port,
+                    ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(_inTile('web', find.text('Open')));
+          await tester.pumpAndSettle();
+
+          expect(opened.map((service) => service.port).toList(), [8443, 9443]);
+        },
+      );
     });
   });
 }

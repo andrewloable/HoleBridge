@@ -35,11 +35,15 @@ const (
 	KindUDP     Kind = 4
 )
 
-// Handshake flags: bit 0 stream resume, bit 1 lan present, bit 2 unordered datagrams.
+// Handshake flags: bit 0 stream resume, bit 1 lan present, bit 2 unordered datagrams, bit 5 (value 32)
+// lan discovery port present, bit 6 (value 64) the session came through the relay (docs/architecture.md,
+// Encoding; decisions D39). Bits 3 (PIN) and 4 (host identity proof) are reserved for M4.
 const (
-	FlagResume    = 1
-	FlagLAN       = 2
-	FlagDatagrams = 4
+	FlagResume        = 1
+	FlagLAN           = 2
+	FlagDatagrams     = 4
+	FlagDiscoveryPort = 32
+	FlagRelayed       = 64
 )
 
 // Service is one entry of a services list.
@@ -50,10 +54,12 @@ type Service struct {
 	Origins []string
 }
 
-// LAN is the host's LAN addresses and port, present when FlagLAN is set.
+// LAN is the host's LAN addresses and TCP port, present when FlagLAN is set, and its UDP discovery port,
+// which is carried only when FlagDiscoveryPort is set too.
 type LAN struct {
-	Addresses []string
-	Port      uint64
+	Addresses     []string
+	Port          uint64
+	DiscoveryPort uint64
 }
 
 // Handshake is the first frame each side sends when the channel opens.
@@ -258,7 +264,7 @@ func Decode(index int, b []byte) (any, error) {
 }
 
 // EncodeHandshake returns the frame of h. The lan fields are written only when FlagLAN is set; a nil
-// LAN then writes an empty one.
+// LAN then writes an empty one. The discovery port follows the port only when FlagDiscoveryPort is set too.
 func EncodeHandshake(h Handshake) []byte {
 	var e compact.Encoder
 	e.Uint(h.Version)
@@ -271,16 +277,24 @@ func EncodeHandshake(h Handshake) []byte {
 		}
 		encodeStrings(&e, lan.Addresses)
 		e.Uint(lan.Port)
+		if h.Flags&FlagDiscoveryPort != 0 {
+			e.Uint(lan.DiscoveryPort)
+		}
 	}
 	return e.Bytes()
 }
 
-// DecodeHandshake decodes a handshake frame from b. The lan fields are read only when FlagLAN is set.
+// DecodeHandshake decodes a handshake frame from b. The lan fields are read only when FlagLAN is set, and
+// the discovery port only when FlagDiscoveryPort is set too.
 func DecodeHandshake(b []byte) (Handshake, error) {
 	r := reader{d: compact.NewDecoder(b)}
 	h := Handshake{Version: r.uint(), Flags: r.uint(), Services: r.services()}
 	if h.Flags&FlagLAN != 0 {
-		h.LAN = &LAN{Addresses: r.strings(), Port: r.uint()}
+		lan := &LAN{Addresses: r.strings(), Port: r.uint()}
+		if h.Flags&FlagDiscoveryPort != 0 {
+			lan.DiscoveryPort = r.uint()
+		}
+		h.LAN = lan
 	}
 	if err := r.finish(); err != nil {
 		return Handshake{}, err

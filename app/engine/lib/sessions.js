@@ -17,7 +17,8 @@
 // Events:
 // - 'session' with { host, up }, when a session comes up or goes down, once each. A route change that hands the host
 //   to a new session is not an event: the host stays up.
-// - 'lan' with { host, addresses, port }, when a session that comes up carries the host's LAN block. Dart stores these.
+// - 'lan' with { host, addresses, port, discoveryPort }, when a session that comes up carries the host's LAN block. Dart
+//   stores these. discoveryPort is 0 when the block has none.
 //   It is emitted before the 'session' up event.
 //
 // Open streams survive a drop and a route change (docs/architecture.md, "Streams survive a reconnect and a route
@@ -216,7 +217,11 @@ class Sessions extends EventEmitter {
     const handover = entry.session !== null
     entry.session = session
     session.on('close', () => this.#sessionClosed(entry, session))
-    if (session.lan) this.emit('lan', { host: entry.host, addresses: session.lan.addresses, port: session.lan.port })
+    if (session.lan) {
+      // A lan block from a host that does not send its discovery port has none: 0 means unknown.
+      const discoveryPort = session.lan.discoveryPort ?? 0
+      this.emit('lan', { host: entry.host, addresses: session.lan.addresses, port: session.lan.port, discoveryPort })
+    }
     if (!handover) this.emit('session', { host: entry.host, up: true })
     if (prev && entry.streams > 0) this.#takeStreams(session, prev)
     for (const waiter of [...entry.waiters]) {

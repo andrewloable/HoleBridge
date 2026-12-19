@@ -35,12 +35,21 @@ const (
 	jsStopTimeout  = 5 * time.Second // after stdin closes, before the child is killed
 )
 
-// jsReady is the first line the JS node writes: its address and its persistent id.
+// maxBootstrapAttempts bounds how many UDP ports startJSBootstrap tries before it fails the test.
+const maxBootstrapAttempts = 5
+
+// codeAddrInUse is the code the JS node gives when its UDP port was taken before it could bind it.
+const codeAddrInUse = "EADDRINUSE"
+
+// jsReady is the first line the JS node writes. When the node is ready it has its address and its persistent
+// id. When it could not start, Ready is false and Code names the failure.
 type jsReady struct {
 	Ready bool   `json:"ready"`
 	Host  string `json:"host"`
 	Port  int    `json:"port"`
 	ID    string `json:"id"`
+	Code  string `json:"code"`
+	Error string `json:"error"`
 }
 
 // jsPeer is a node that the JS side heard from: its address and id.
@@ -60,15 +69,16 @@ type jsReply struct {
 
 // jsNode is a dht-rpc node running as a child process of the test.
 type jsNode struct {
-	t      *testing.T
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	lines  chan string   // stdout lines, one per reply; closed when stdout ends
-	quit   chan struct{} // closed when the node is stopping, so the reader stops handing out lines
-	done   chan struct{} // closed when the reader has read stdout to its end
-	stderr *syncBuffer
-	id     []byte
-	addr   *net.UDPAddr
+	t        *testing.T
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	lines    chan string   // stdout lines, one per reply; closed when stdout ends
+	quit     chan struct{} // closed when the node is stopping, so the reader stops handing out lines
+	done     chan struct{} // closed when the reader has read stdout to its end
+	stderr   *syncBuffer
+	stopOnce sync.Once // stop may run twice: once by the test's cleanup, and earlier for a failed attempt
+	id       []byte
+	addr     *net.UDPAddr
 }
 
 // startJSNode starts interop/js/dhtrpc-node.js with args and waits for its ready line. The child is
@@ -79,16 +89,43 @@ func startJSNode(t *testing.T, args ...string) *jsNode {
 	n := startJSProcess(t, "dhtrpc-node.js", args...)
 	var ready jsReady
 	n.receive(&ready, jsStartTimeout, "its ready line")
+	n.setReady(ready)
+	return n
+}
+
+// startJSBootstrap starts the JS node as the bootstrap node of a new network, on the UDP port that nextPort
+// returns. The port is picked before the node binds it, so another process can take it first. The node then
+// reports codeAddrInUse, and this stops that child and starts another on the next port, up to
+// maxBootstrapAttempts. Any other failure fails the test.
+func startJSBootstrap(t *testing.T, nextPort func(*testing.T) int) *jsNode {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		n := startJSProcess(t, "dhtrpc-node.js", "--port", strconv.Itoa(nextPort(t)))
+		var ready jsReady
+		n.receive(&ready, jsStartTimeout, "its ready line")
+		if !ready.Ready && ready.Code == codeAddrInUse && attempt < maxBootstrapAttempts {
+			t.Logf("attempt %d: the port was taken before the JS node bound it, trying another", attempt)
+			n.stop() // the child has exited, so this only reaps it and closes its pipes
+			continue
+		}
+		n.setReady(ready)
+		return n
+	}
+}
+
+// setReady checks the JS node's ready line and records the node's id and address. It fails the test when
+// the node is not ready.
+func (n *jsNode) setReady(ready jsReady) {
+	n.t.Helper()
 	if !ready.Ready {
-		t.Fatalf("JS node sent a first line that is not ready: %+v", ready)
+		n.t.Fatalf("JS node sent a first line that is not ready: %+v: stderr: %s", ready, n.stderr.String())
 	}
 	id, err := hex.DecodeString(ready.ID)
 	if err != nil || len(id) != 32 {
-		t.Fatalf("JS node id %q is not 32 bytes of hex", ready.ID)
+		n.t.Fatalf("JS node id %q is not 32 bytes of hex", ready.ID)
 	}
 	n.id = id
 	n.addr = &net.UDPAddr{IP: net.ParseIP(ready.Host), Port: ready.Port}
-	return n
 }
 
 // startJSProcess starts interop/js/<script> with args as a child process and reads its stdout lines in the
@@ -166,7 +203,7 @@ func (n *jsNode) receive(v any, timeout time.Duration, what string) {
 			n.t.Fatalf("JS node sent a line that is not JSON for %s: %q", what, line)
 		}
 	case <-time.After(timeout):
-		n.t.Fatalf("no %s from the JS node within %v: stderr: %s", what, timeout, n.stderr.String())
+		n.t.Fatalf("timed out after %[2]v waiting for %[1]s from the JS node: stderr: %[3]s", what, timeout, n.stderr.String())
 	}
 }
 
@@ -193,15 +230,17 @@ func (n *jsNode) send(cmd any) {
 
 // stop closes the node's stdin, waits for it to exit, and kills it if it does not.
 func (n *jsNode) stop() {
-	close(n.quit)
-	n.stdin.Close()
-	select {
-	case <-n.done:
-	case <-time.After(jsStopTimeout):
-		n.cmd.Process.Kill()
-		<-n.done
-	}
-	n.cmd.Wait()
+	n.stopOnce.Do(func() {
+		close(n.quit)
+		n.stdin.Close()
+		select {
+		case <-n.done:
+		case <-time.After(jsStopTimeout):
+			n.cmd.Process.Kill()
+			<-n.done
+		}
+		n.cmd.Wait()
+	})
 }
 
 // udpAddr returns the address the JS node listens on.
@@ -227,7 +266,8 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// freeUDPPort returns a UDP port on 127.0.0.1 that was free a moment ago.
+// freeUDPPort returns a UDP port on 127.0.0.1 that was free a moment ago. Another process can take it before
+// the caller binds it, so a caller that binds it must handle the failure (see startJSBootstrap).
 func freeUDPPort(t *testing.T) int {
 	t.Helper()
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -284,7 +324,7 @@ func TestDHTRPC_GoQueriesJSNode(t *testing.T) {
 // TestDHTRPC_JSQueriesGoNode: a Go node joins a JS testnet and becomes persistent there. A query from the
 // JS node for the Go node's id finds it, and a PING from the JS node gets the Go node's id back.
 func TestDHTRPC_JSQueriesGoNode(t *testing.T) {
-	js := startJSNode(t, "--port", strconv.Itoa(freeUDPPort(t)))
+	js := startJSBootstrap(t, freeUDPPort)
 
 	ephemeral := false
 	goNode, err := dhtrpc.New(dhtrpc.Config{Bootstrap: []string{js.udpAddr().String()}, Ephemeral: &ephemeral})
@@ -323,6 +363,33 @@ func TestDHTRPC_JSQueriesGoNode(t *testing.T) {
 	}
 	if ping.ID != hex.EncodeToString(goID) {
 		t.Fatalf("Go node answered the JS PING with id %s, want %x", ping.ID, goID)
+	}
+}
+
+// TestDHTRPC_BootstrapRetriesWhenPortIsTaken: the first port given to the JS bootstrap node is held by another
+// socket, so the node cannot bind it. The test must start the node again on the next port, and the node must
+// come up there.
+func TestDHTRPC_BootstrapRetriesWhenPortIsTaken(t *testing.T) {
+	held, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("hold a UDP port: %v", err)
+	}
+	defer held.Close()
+	taken := held.LocalAddr().(*net.UDPAddr).Port
+
+	attempts := 0
+	js := startJSBootstrap(t, func(*testing.T) int {
+		attempts++
+		if attempts == 1 {
+			return taken
+		}
+		return freeUDPPort(t)
+	})
+	if attempts != 2 {
+		t.Fatalf("JS bootstrap node was started with %d ports, want 2: the first port was taken", attempts)
+	}
+	if got := js.udpAddr().Port; got == taken {
+		t.Fatalf("JS bootstrap node is on port %d, the port that was taken", got)
 	}
 }
 

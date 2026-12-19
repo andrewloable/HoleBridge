@@ -15,7 +15,7 @@ const b4a = require('b4a')
 const sodium = require('sodium-universal')
 const { load, hex } = require('./helpers/vectors.js')
 const { derive } = require('../lib/keys.js')
-const { encodeProbe, verifyReply, findHost } = require('../lib/lan-probe.js')
+const { encodeProbe, verifyReply, findHost, createStop } = require('../lib/lan-probe.js')
 
 // The key of keys[0] in spec/vectors/key-derivation.json, with that entry's application key.
 const TEST_KEY = '7KQM4X9TR'
@@ -138,7 +138,8 @@ function fakeClock() {
       await flush()
     }
   }
-  return { timers, now: () => now, runUntil }
+  // flush() lets the promise chains run without firing a timer: the clock does not move.
+  return { timers, now: () => now, runUntil, flush, pendingCount: () => pending.size }
 }
 
 // fakeNetwork(clock, answer) -> { socketFactory, sockets, sends }. Each socket records its sends with the
@@ -326,4 +327,42 @@ test('with no responder findHost resolves null after the sweep wait', catchThrow
   const last = sweep.length > 0 ? sweep[sweep.length - 1].at : null
   t.is(out.at - last, 800, 'resolves 800 ms after the last slice')
   t.ok(net.sockets.every((s) => s.closed), 'every socket is closed')
+}))
+
+test('stop() ends findHost at once with null and closes its sockets', catchThrows(async (t) => {
+  const key = await lanKey()
+  const clock = fakeClock()
+  const net = fakeNetwork(clock, () => null)
+  const stop = createStop()
+  const out = track(
+    findHost({ lanKey: key, lastKnown: [LAST_KNOWN], localAddresses: [OWN], port: UDP_PORT, socketFactory: net.socketFactory, timers: clock.timers, stop }),
+    clock
+  )
+  await clock.flush()
+  t.is(net.sends.length, 1, 'the lone probe was sent, and findHost is in its 300 ms wait')
+  stop.stop()
+  await clock.flush() // the clock does not move: the search ends in the same virtual instant
+  t.ok(out.done, 'findHost settles without any timer firing')
+  t.is(out.at, 0, 'the virtual time at which it settles is still 0')
+  t.is(out.value, null, 'it resolves null')
+  t.is(net.sockets.length, 1, 'no second socket was made, so no sweep started')
+  t.ok(net.sockets.every((s) => s.closed), 'every socket made is closed')
+  t.is(clock.pendingCount(), 0, 'no timer is left pending')
+}))
+
+test('findHost with a stop that is already stopped makes no socket and returns null', catchThrows(async (t) => {
+  const key = await lanKey()
+  const clock = fakeClock()
+  const net = fakeNetwork(clock, () => null)
+  const stop = createStop()
+  stop.stop()
+  const out = track(
+    findHost({ lanKey: key, lastKnown: [LAST_KNOWN], localAddresses: [OWN], port: UDP_PORT, socketFactory: net.socketFactory, timers: clock.timers, stop }),
+    clock
+  )
+  await clock.runUntil(() => out.done)
+  t.ok(out.done, 'findHost settles')
+  t.is(out.value, null, 'it resolves null')
+  t.is(net.sockets.length, 0, 'no socket is made')
+  t.is(net.sends.length, 0, 'no probe is sent')
 }))

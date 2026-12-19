@@ -53,7 +53,7 @@ class HostStore {
     return _toHosts([...records, added]).last;
   });
 
-  /// Removes a host and its ports, cert pins, services cache and kinds, LAN addresses and port, Share with
+  /// Removes a host and its ports, cert pins, services cache and kinds, LAN addresses, port and discovery port, Share with
   /// my network setting, and VPN addresses.
   Future<void> removeHost(String id) => _write(() async {
     await _saveRecords((await _records()).where((record) => record.id != id).toList());
@@ -87,6 +87,28 @@ class HostStore {
   Future<void> saveServiceKinds(String hostId, Map<String, int> kinds) =>
       _update(hostId, (state) => state.kinds = Map<String, int>.of(kinds));
 
+  /// The port hint of each service of a host, by service name (spec/ipc.md, Encoding). Empty when none are
+  /// saved, as in a state file written before port hints were stored.
+  Future<Map<String, int>> servicePortHints(String hostId) async =>
+      (await _state(hostId)).portHints;
+
+  /// Saves the port hints of a host's services. The controller saves them with the names cache.
+  Future<void> saveServicePortHints(String hostId, Map<String, int> hints) =>
+      _update(hostId, (state) => state.portHints = Map<String, int>.of(hints));
+
+  /// The origins the host owner listed for each service of a host, by service name. Kept only in the
+  /// per-host state, and empty when none are saved.
+  Future<Map<String, List<String>>> serviceOrigins(String hostId) async =>
+      (await _state(hostId)).origins;
+
+  /// Saves the origins of a host's services. The controller saves them with the names cache.
+  Future<void> saveServiceOrigins(String hostId, Map<String, List<String>> origins) => _update(
+    hostId,
+    (state) => state.origins = {
+      for (final entry in origins.entries) entry.key: List<String>.of(entry.value),
+    },
+  );
+
   /// The local port of each service of a host, by service name.
   Future<Map<String, int>> ports(String hostId) async => (await _state(hostId)).ports;
 
@@ -104,6 +126,14 @@ class HostStore {
 
   Future<void> saveLanPort(String hostId, int port) =>
       _update(hostId, (state) => state.lanPort = port);
+
+  /// The UDP discovery port the host reported with its LAN addresses and port, or 0 when none is saved (a
+  /// state file written before it was stored, or a host that did not report one).
+  Future<int> lanDiscoveryPort(String hostId) async => (await _state(hostId)).lanDiscoveryPort;
+
+  /// Saves the LAN discovery port of a host, with its LAN addresses and port (see saveLan and saveLanPort).
+  Future<void> saveLanDiscoveryPort(String hostId, int port) =>
+      _update(hostId, (state) => state.lanDiscoveryPort = port);
 
   /// Whether Share with my network is on for a host: its listeners bind 0.0.0.0 instead of 127.0.0.1
   /// (docs/cli.md#the-app). False until it is saved, and for a state file written before the setting.
@@ -222,14 +252,20 @@ class _Record {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'key': key, 'appKey': appKey};
 }
 
-/// The per-host state that is not the host record: services and their kinds, ports, cert pins, LAN
-/// addresses and port, the Share with my network setting, and VPN addresses. Kinds, the LAN port and the
-/// setting are read as none (off) when a state file does not have them.
+/// The per-host state that is not the host record: services and their kinds, port hints and origins, ports,
+/// cert pins, LAN addresses, port and discovery port, the Share with my network setting, and VPN addresses. Kinds,
+/// port hints, origins, the LAN ports and the setting are read as none (off) when a state file does not have them.
 class _HostState {
   _HostState.fromJson(Map<String, dynamic> json)
     : services = List<String>.from(json['services'] as List? ?? const []),
       kinds = Map<String, int>.from(json['kinds'] as Map? ?? const {}),
+      portHints = Map<String, int>.from(json['portHints'] as Map? ?? const {}),
+      origins = {
+        for (final entry in (json['origins'] as Map? ?? const {}).entries)
+          entry.key as String: List<String>.from(entry.value as List),
+      },
       lanPort = (json['lanPort'] as int?) ?? 0,
+      lanDiscoveryPort = (json['lanDiscoveryPort'] as int?) ?? 0,
       shared = (json['shared'] as bool?) ?? false,
       ports = Map<String, int>.from(json['ports'] as Map? ?? const {}),
       pins = Map<String, String>.from(json['pins'] as Map? ?? const {}),
@@ -238,7 +274,10 @@ class _HostState {
 
   List<String> services;
   Map<String, int> kinds;
+  Map<String, int> portHints;
+  Map<String, List<String>> origins;
   int lanPort;
+  int lanDiscoveryPort;
   bool shared;
   final Map<String, int> ports;
   final Map<String, String> pins;
@@ -248,7 +287,10 @@ class _HostState {
   Map<String, dynamic> toJson() => {
     'services': services,
     'kinds': kinds,
+    'portHints': portHints,
+    'origins': origins,
     'lanPort': lanPort,
+    'lanDiscoveryPort': lanDiscoveryPort,
     'shared': shared,
     'ports': ports,
     'pins': pins,

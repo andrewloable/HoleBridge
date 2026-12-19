@@ -31,7 +31,13 @@ const valid = frames.filter((f) => !f.error)
 const invalid = frames.filter((f) => f.error)
 
 // Handshake frames and the unordered datagram have index null; they are told apart by name.
-const BY_NAME = { handshake, 'handshake-lan': handshake, 'unordered-datagram': unordered }
+const BY_NAME = {
+  handshake,
+  'handshake-lan': handshake,
+  'handshake-lan-discovery': handshake,
+  'handshake-relayed': handshake,
+  'unordered-datagram': unordered
+}
 const encodingOf = (f) => (f.index === null ? BY_NAME[f.name] : messages[f.index])
 
 // The vectors write payloads and tokens as hex; the codec takes and returns bytes.

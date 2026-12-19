@@ -5,15 +5,19 @@ const c = require('compact-encoding')
 const keys = require('./keys.js')
 const protocol = require('./protocol.js')
 const { Session, Budget, Counter, Keep } = require('./mux.js')
-const { relayPolicy } = require('./relay.js')
+const { relayPolicy, shouldForceRelay } = require('./relay.js')
 const { guardedProtomux } = require('./frame-guard.js')
 
 const PROTOCOL = 'holebridge'
 const VERSION = 1
 // The handshake flags this engine supports. Unordered datagrams: the connection carries them, and the
-// UDP task routes them. Stream resume is built (lib/mux.js) but not offered yet: FLAG.resume stays off until
-// the Go host interop test covers it.
-const SUPPORTED_FLAGS = protocol.FLAG.datagrams
+// UDP task routes them. Stream resume (lib/mux.js): offered since the Go host interop test covers it
+// (interop/resume_test.go). Discovery port: this engine reads the host's LAN discovery port, which
+// the host sends only to an app that sets the flag (lib/protocol.js). Relayed: this engine reads the host's
+// flag that a DHT session came through the relay, so its route is 'relay'; the host sets it only for an app
+// that sets it (decisions D39).
+const SUPPORTED_FLAGS =
+  protocol.FLAG.resume | protocol.FLAG.datagrams | protocol.FLAG.discoveryPort | protocol.FLAG.relayed
 // How long a search may take before it gives up (spec/ipc.md: 60 s).
 const LOOKUP_TIMEOUT = 60 * 1000
 const MIB = 1024 * 1024
@@ -33,11 +37,11 @@ function hbError(code, reason) {
 
 // lookupError is the error a connect rejects with before the handshake: an HB error passes through, and
 // anything else (HyperDHT's PEER_NOT_FOUND, a failed punch, a closed connection) means no answer from
-// the host.
+// the host. The HyperDHT error stays as the cause, so connectDirect can read its code (shouldForceRelay).
 function lookupError(err) {
   if (err && typeof err.code === 'string' && err.code.startsWith('HB-')) return err
   const why = err && err.code ? `no answer from the host (${err.code})` : 'no answer from the host'
-  return hbError('HB-LOOKUP-TIMEOUT', why)
+  return Object.assign(hbError('HB-LOOKUP-TIMEOUT', why), { cause: err })
 }
 
 // handshake is the protocol's handshake encoding, but the version is read first. A host on another
@@ -66,23 +70,44 @@ const handshake = {
  * Rejects with HB-LOOKUP-TIMEOUT when no host answers (HyperDHT's PEER_NOT_FOUND included) or the
  * handshake does not come in time, and with HB-VERSION-MISMATCH when the host speaks another version.
  *
+ * With a relay key, a first dial that fails with a hole-punch code (relay.js shouldForceRelay) is retried once
+ * with the relay forced, unless the first dial already offered the relay. HyperDHT does not retry by itself. The
+ * retry gets only the rest of lookupTimeout, so the whole search stays within it.
+ *
  * The HostSession has services (the host's handshake list), lan (its lan block, or null), flags (its
- * handshake flags), route ('direct'), open(service) -> Promise<Stream>, destroy(), adopt(prev), and the UDP calls
+ * handshake flags), route ('direct', or 'relay' when the host's handshake carries FLAG.relayed, see openSession),
+ * open(service) -> Promise<Stream>, destroy(), adopt(prev), and the UDP calls
  * sendFlow, sendDatagram and sendUnordered (lib/udp.js). on(event, fn) takes 'close', 'datagram' (a host
- * datagram, { flow, payload }) and 'drain' (the ordered channel can take more). The route is always 'direct' here: HyperDHT does not say on the connection
- * whether it was relayed, and the engine has no seam that forces the relayed route (HoleBridge-7vk.5).
+ * datagram, { flow, payload }), 'drain' (the ordered channel can take more) and 'services' (the host's new service
+ * list after a reload, see applyServices). HyperDHT does not say on the connection whether a relay carried it, so
+ * the host says so in its handshake (decisions D39).
  */
 async function connectDirect({ dht, key, appKey, relayKey, flags = SUPPORTED_FLAGS, lookupTimeout = LOOKUP_TIMEOUT }) {
   const pairs = await keys.derive(key, appKey)
   const opts = { keyPair: pairs.client }
-  // With the relay key the dial may go through the relay (relay.js): the policy offers it when forced or
-  // when this side's NAT randomizes. Without it, dht.connect gets no relayThrough.
+  // With the relay key the dial may go through the relay (relay.js): the policy offers it when this side's NAT
+  // randomizes, or when connectDirect forces it on the retry below. Without a relay key, dht.connect gets no relayThrough.
+  let policy = null
   if (relayKey !== undefined && relayKey !== null) {
     const { server } = await keys.deriveRelay(relayKey, appKey)
-    opts.relayThrough = relayPolicy({ relayServerPublicKey: server.publicKey, dht })
+    policy = relayPolicy({ relayServerPublicKey: server.publicKey, dht })
+    opts.relayThrough = policy
   }
-  const conn = dht.connect(pairs.host.publicKey, opts)
-  return openSession(conn, { route: 'direct', flags, lookupTimeout })
+  const started = Date.now()
+  const offered = policy !== null && policy(false) !== null // the first dial offers the relay by itself (randomized NAT)
+  try {
+    return await openSession(dht.connect(pairs.host.publicKey, opts), { route: 'direct', flags, lookupTimeout })
+  } catch (err) {
+    // HyperDHT never retries through the relay after a failed punch, so the engine does, once: only with a relay key,
+    // only for a punch-failure code, and only when the first dial did not already offer the relay.
+    if (policy === null || offered || !shouldForceRelay(err && err.cause)) throw err
+    const left = Math.max(1, lookupTimeout - (Date.now() - started))
+    return openSession(dht.connect(pairs.host.publicKey, { ...opts, relayThrough: policy(true) }), {
+      route: 'direct',
+      flags,
+      lookupTimeout: left
+    })
+  }
 }
 
 /**
@@ -91,8 +116,10 @@ async function connectDirect({ dht, key, appKey, relayKey, flags = SUPPORTED_FLA
  * The channel setup both routes share (docs/architecture.md, "Direct route" and "Session over the LAN").
  * conn is the Noise stream to the host, under the client key pair and expecting the host public key: the
  * DHT's stream for the direct route, the LAN stream for lib/lan-session.js. It opens the 'holebridge'
- * channel, exchanges the handshakes and resolves with the HostSession, whose route is route. Rejects, and
- * destroys conn, as connectDirect does. The receive budget and the stream count are shared by every route.
+ * channel, exchanges the handshakes and resolves with the HostSession. Its route is route, except that a DHT
+ * session (route 'direct') whose host handshake carries FLAG.relayed reports 'relay' (decisions D39); the LAN route
+ * ignores the flag. Rejects, and destroys conn, as connectDirect does. The receive budget and the stream count are
+ * shared by every route.
  */
 function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOOKUP_TIMEOUT }) {
   // The guard refuses a control batch inside a control batch before protomux decodes it (lib/frame-guard.js).
@@ -101,18 +128,29 @@ function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOO
   // The events the UDP layer (lib/udp.js) uses: a datagram from the host, and the ordered channel's drain.
   const datagramListeners = []
   const drainListeners = []
-  const eventListeners = { close: closeListeners, datagram: datagramListeners, drain: drainListeners }
+  // The services listeners get the host's new service list, from a services message (message 8).
+  const servicesListeners = []
+  const eventListeners = {
+    close: closeListeners,
+    datagram: datagramListeners,
+    drain: drainListeners,
+    services: servicesListeners
+  }
   const emit = (event, arg) => {
     for (const listener of eventListeners[event]) listener(arg)
   }
   let pending = null // { resolve, reject } until the host's handshake settles the connect
   let channel = null
   let session = null
+  let hostSession = null // the HostSession, set when the handshake settles the connect
   let closed = false
 
   const connected = new Promise((resolve, reject) => {
     pending = { resolve, reject }
   })
+  // A connection that is already destroyed closes before the caller has a handler on this promise; without this line that
+  // rejection is unhandled and ends the process. The caller still gets the rejection through the returned promise.
+  connected.catch(() => {})
 
   // close tears the connection down, once. Before the handshake it rejects connectDirect; after it, the
   // close listeners get the error, if any. The transport is gone, so the mux session detaches: a session with
@@ -152,7 +190,14 @@ function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOO
     encoding,
     onmessage(m) {
       try {
-        session.receive(index, m)
+        if (index === 8) {
+          // A services message is not a session message: it replaces the host's service list (applyServices), and the
+          // services listeners get the new list.
+          applyServices(hostSession, m.services)
+          emit('services', hostSession.services)
+        } else {
+          session.receive(index, m)
+        }
       } catch (err) {
         close(err)
       }
@@ -188,11 +233,14 @@ function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOO
       const { resolve } = pending
       pending = null
       clearTimeout(timer)
-      const hostSession = {
+      // The host says a relay carried this session with FLAG.relayed (decisions D39). Only a DHT session can be relayed:
+      // the LAN route keeps its label. The transport checks below still use route, not this label.
+      const sessionRoute = route === 'direct' && (remote.flags & protocol.FLAG.relayed) !== 0 ? 'relay' : route
+      hostSession = {
         services: remote.services,
         lan: remote.lan || null,
         flags: remote.flags,
-        route,
+        route: sessionRoute,
         open: (service) => session.open(service),
         // The UDP flows (lib/udp.js) send through these. Once the session has ended they send nothing, and a
         // datagram is lost, as on any UDP path.
@@ -213,7 +261,7 @@ function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOO
         },
         on(event, listener) {
           if (!Object.hasOwn(eventListeners, event)) {
-            throw new Error(`HostSession emits close, datagram and drain only, not ${event}`)
+            throw new Error(`HostSession emits close, datagram, drain and services only, not ${event}`)
           }
           eventListeners[event].push(listener)
         },
@@ -239,4 +287,18 @@ function openSession(conn, { route, flags = SUPPORTED_FLAGS, lookupTimeout = LOO
   return connected
 }
 
-module.exports = { connectDirect, openSession }
+/**
+ * applyServices(hostSession, services) -> void
+ *
+ * Replaces the service list of an open connection with a services message (protocol message 8, docs/architecture.md,
+ * Messages). hostSession is a HostSession that openSession resolved. services is the message's list of { name, kind,
+ * port, origins } entries, the same shape as the handshake's. After it returns, hostSession.services is services.
+ * openSession then emits 'services' on the HostSession with that list, and the engine rebinds its listeners and UDP
+ * ports from it. Open streams and UDP flows are not touched: a removed service keeps them, as the host does
+ * (internal/host/reload.go).
+ */
+function applyServices(hostSession, services) {
+  hostSession.services = services
+}
+
+module.exports = { connectDirect, openSession, applyServices }

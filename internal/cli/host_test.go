@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -226,7 +227,9 @@ func TestHostReloadsOnSIGHUP(t *testing.T) {
 func TestHostRefusesWhenAnotherHostHoldsTheLock(t *testing.T) {
 	dir := shortDir(t)
 	lock := filepath.Join(dir, "host.lock")
-	if err := os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+	// The parent of the test process (the go command) is a live process that is not this one. It stands in for
+	// another live host: a lock that names this process is stale (TestHostStartsOverALockThatNamesItself).
+	if err := os.WriteFile(lock, []byte(strconv.Itoa(os.Getppid())+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	controllableHost(t)
@@ -578,8 +581,10 @@ func TestHostPrintsHostingLineWithKinds(t *testing.T) {
 
 // Case 2: the banner of host carries the host key with its dashes, a QR block, and a key link whose two halves are
 // the 9 key symbols after the # and the application key after the dot. The link is the one links.KeyLink builds.
+// The banner prints the key block only to a terminal, so the case runs with stdout as one.
 func TestHostBannerHasKeyQRAndLinkWithBothHalves(t *testing.T) {
 	interruptedHost(t)
+	asTerminal(t)
 	dir := shortDir(t)
 	writeHostJSON(t, dir, keyHostJSON)
 	_, appKey, _ := vectors(t)
@@ -598,6 +603,90 @@ func TestHostBannerHasKeyQRAndLinkWithBothHalves(t *testing.T) {
 	want := links.KeyLink(links.DefaultBase, "7KQM4X9TR", appKey)
 	if got := keyLinkIn(stdout); got != want {
 		t.Errorf("the banner's link is not the key link with both halves")
+	}
+}
+
+// A host whose stdout is not a terminal, as under the systemd unit or launchd, in a pipe or in docker logs, prints
+// no key block: neither the host key nor the application key appears in its output. The other banner lines are
+// printed, and a line says how to show the key. The case uses a buffer, which is not a terminal.
+func TestHostBannerWithholdsTheKeyWhenStdoutIsNotATerminal(t *testing.T) {
+	interruptedHost(t)
+	dir := shortDir(t)
+	writeHostJSON(t, dir, keyHostJSON)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+
+	stdout, stderr, err := callCommand(hostWith(&fakeHostRunner{lan: "192.0.2.10"}), dir)
+	if err != nil {
+		t.Fatalf("%v (stderr %q)", err, stderr)
+	}
+	assertNoSecret(t, "host", stdout+stderr,
+		"7KQ-M4X-9TR", "7KQM4X9TR", hex.EncodeToString(appKey[:]),
+		links.KeyLink(links.DefaultBase, "7KQM4X9TR", appKey))
+	if m := appKeyDigits.FindString(stdout + stderr); m != "" {
+		t.Errorf("the host prints 64 lowercase hex digits, which is the application key")
+	}
+	if keyLine(stdout) != "" || keyLinkIn(stdout) != "" || qrBlockLines(stdout) != 0 {
+		t.Error("the banner prints a key block to a stdout that is not a terminal")
+	}
+	for _, want := range []string{
+		"Hosting no services, add one with holebridge service add",
+		"LAN: listening on 192.0.2.10",
+		"Relay: none set",
+		hostKeyHint,
+	} {
+		if !hasLine(stdout, want) {
+			t.Errorf("stdout has no line %q: %q", want, stdout)
+		}
+	}
+}
+
+// appKeyDigits matches 64 lowercase hex digits anywhere in a line: the shape of an application key.
+var appKeyDigits = regexp.MustCompile(`[0-9a-f]{64}`)
+
+// asTerminal makes the banner treat stdout as a terminal for the rest of the test, so that the key block is printed.
+// The real check reads the file mode of an *os.File, which a buffer does not have.
+func asTerminal(t *testing.T) {
+	t.Helper()
+	prev := outIsTerminal
+	outIsTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() { outIsTerminal = prev })
+}
+
+// A buffer, a regular file and a pipe are not terminals, so isTerminal is false for each.
+func TestIsTerminalTellsDevicesFromFilesAndPipes(t *testing.T) {
+	var buf bytes.Buffer
+	if isTerminal(&buf) {
+		t.Error("a buffer counts as a terminal")
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "out.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("a regular file counts as a terminal")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if isTerminal(w) {
+		t.Error("a pipe counts as a terminal")
+	}
+}
+
+// A pseudo-terminal master is a character device, as a terminal is. The test is skipped where the device is absent.
+func TestIsTerminalAcceptsACharacterDevice(t *testing.T) {
+	dev, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skipf("no pseudo-terminal to test with: %v", err)
+	}
+	defer dev.Close()
+	if !isTerminal(dev) {
+		t.Error("a character device does not count as a terminal")
 	}
 }
 
@@ -634,6 +723,53 @@ func TestHostLockExistsWhileRunningAndIsRemovedAfterStop(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("host.lock does not exist while the host runs")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the host returned an error after it was stopped: %v", err)
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Errorf("host.lock is still there after the host stopped (stat error %v)", err)
+	}
+}
+
+// Case 3b: a host.lock that names this process is stale, not a second host. A host in a container is always PID 1, so
+// an unclean stop leaves a lock that names the process that starts next. The host starts over that lock.
+func TestHostStartsOverALockThatNamesItself(t *testing.T) {
+	dir := shortDir(t)
+	writeHostJSON(t, dir, keyHostJSON)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+	lock := filepath.Join(dir, "host.lock")
+	if err := os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	prev := hostContext
+	hostContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	t.Cleanup(func() {
+		cancel()
+		hostContext = prev
+	})
+
+	fake := &fakeHostRunner{lan: "192.0.2.10"}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := callCommand(hostWith(fake), dir)
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(fake.requests()) == 0 {
+		select {
+		case err := <-done:
+			t.Fatalf("the host stopped before the runner started: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the runner was not started within 10 seconds")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -730,9 +866,11 @@ func TestShareNameAndKindFlagsSetServiceNameAndKind(t *testing.T) {
 	}
 }
 
-// Case 7: two runs of share print different keys, because each run makes a new temporary key.
+// Case 7: two runs of share print different keys, because each run makes a new temporary key. The key is printed
+// only to a terminal, so the case runs with stdout as one.
 func TestTwoShareRunsPrintDifferentKeys(t *testing.T) {
 	interruptedHost(t)
+	asTerminal(t)
 	dir := shortDir(t)
 	_, appKey, _ := vectors(t)
 	writeAppKey(t, dir, appKey)

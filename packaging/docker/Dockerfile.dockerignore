@@ -1,0 +1,17 @@
+# Build context of packaging/docker/Dockerfile. BuildKit reads this file in place of the root .dockerignore
+# for that Dockerfile. Exclude everything, then add back only what the image needs: the module files, the Go
+# source of cmd, internal and pears, the two license files the image carries, and the license collector with
+# the vendored license texts it reads (scripts/collect-licenses.sh --vendored in the build stage).
+*
+!go.mod
+!go.sum
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!pears/
+!pears/**
+!scripts/collect-licenses.sh
+!packaging/licenses/**

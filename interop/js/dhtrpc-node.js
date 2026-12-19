@@ -10,6 +10,8 @@
 // Stdio protocol. The first line on stdout is the node's address and id, once it is bootstrapped and
 // persistent:
 //   {"ready":true,"host":"127.0.0.1","port":N,"id":"<64 hex>"}
+// If the --port is already in use, the first line is {"ready":false,"code":"EADDRINUSE","error":"..."} and the
+// node exits with status 1, so the test can pick another port. Other start-up failures only go to stderr.
 // Then the test writes one JSON command per line on stdin, and the node writes one reply line per
 // command on stdout:
 //   {"cmd":"ping","host":"127.0.0.1","port":N}  ->  {"ok":true,"id":"<hex>"}
@@ -120,5 +122,8 @@ async function main() {
 
 main().catch((err) => {
   process.stderr.write(`dhtrpc-node: ${err.message}\n`)
-  process.exit(1)
+  if (err.code !== 'EADDRINUSE') process.exit(1)
+  // The test reads stdout for its ready line, so it reads this failure there. Exit once the line is written.
+  const line = JSON.stringify({ ready: false, code: err.code, error: err.message })
+  process.stdout.write(line + '\n', () => process.exit(1))
 })

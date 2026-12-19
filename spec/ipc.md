@@ -35,7 +35,9 @@ application key), `array of T` (count, then the items), and `struct` (its fields
 and `bind` are strings with the values listed. Addresses are IPv4 strings, as in the wire handshake.
 Empty values mean none: `""` for a string, `[]` for an array, `0` for a port.
 
-A **service entry** is a struct of `name` (string) and `kind` (uint), in that order. `kind` uses the handshake's numbering ([service kinds](../docs/architecture.md#service-kinds)): 0 unknown, 1 https, 2 http, 3 tcp, 4 udp. The engine forwards `kind` unchanged from the host's handshake. A kind the engine does not know maps to 0.
+A **lan block** is a struct of `addresses` (array of string), `port` (uint) and `discoveryPort` (uint), in that order. `port` is the host's TCP port for its LAN connections. `discoveryPort` is the host's UDP discovery port, the one the LAN search probes; 0 means unknown. The engine takes it from the handshake's lan block, which carries it only when the handshake sets its discovery port flag ([architecture](../docs/architecture.md#handshake)). It is the same value in the lan event and in connect's `lan`. A connect whose `lan` has a `discoveryPort` other than 0 or 1 to 65535 replies `ok` false with `HB-USAGE`.
+
+A **service entry** is a struct of `name` (string), `kind` (uint), `portHint` (uint) and `origins` (array of string), in that order. `kind` uses the handshake's numbering ([service kinds](../docs/architecture.md#service-kinds)): 0 unknown, 1 https, 2 http, 3 tcp, 4 udp. The engine forwards `kind` unchanged from the host's handshake. A kind the engine does not know maps to 0. `portHint` is the service's port on the host, from the handshake's port hint; a hint outside 0 to 65535 is sent as 0. `origins` are the origins the host owner listed for the service, forwarded from the handshake: the engine sends at most 16 origins for a service, each at most 300 bytes. It leaves out an origin longer than that, and every origin after the first 16 it kept; they are empty for a service with none listed. Point 4 says what the app does with them.
 
 ## Reply
 
@@ -48,14 +50,14 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 | `code` | string | an `HB-` code from [errors.json](errors.json); empty when `ok` |
 | `detail` | string | text for a person; see the rules for strings below |
 | `route` | string | connect, when `ok`: `lan`, `direct` or `relay`, the route the session came up on |
-| `services` | array of service entry | connect, when `ok`: the services the host shares, from its handshake, each with its kind |
+| `services` | array of service entry | connect, when `ok`: the services the host shares, from its handshake, each with its kind, port hint and origins |
 | `ports` | array of struct of `service` (string) and `port` (uint) | connect, when `ok`: the local port bound for each service |
 
 ## Requests (Dart to engine)
 
 | Type | Name | Body |
 |---|---|---|
-| 1 | `connect` | `host` string; `key` string; `appKey` fixed32; `lan` struct of `addresses` (array of string) and `port` (uint); `ports` array of struct of `service` (string) and `port` (uint); `bind` string |
+| 1 | `connect` | `host` string; `key` string; `appKey` fixed32; `lan` struct of `addresses` (array of string), `port` (uint) and `discoveryPort` (uint); `ports` array of struct of `service` (string) and `port` (uint); `bind` string |
 | 2 | `close` | `host` string |
 | 3 | `status` | `host` string |
 | 4 | `relay` | `key` string; `appKey` fixed32 |
@@ -70,7 +72,9 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
   carry the route, services and ports (point 2). The reply comes when the route is chosen, or when the
   search gives up after 60 s: then `ok` is false with `HB-LOOKUP-TIMEOUT`, and the host stays registered
   and retries on its own until `close`. `bind` is `127.0.0.1`, or `0.0.0.0` for **Share with my network**
-  ([cli](../docs/cli.md)). An empty `lan` means no LAN address is known.
+  ([cli](../docs/cli.md)). An empty `lan` means no LAN address is known. `lan` is the block the app saved from the
+  lan event (or none), so the search can probe the host's LAN address on the discovery port; 0 means unknown.
+  The engine also keeps the block of the host's latest handshake, so its next search uses it without a new connect.
 - `connect` for a `host` that is already connected replies `ok` false with `HB-USAGE` and changes nothing.
   A rename is a `close`, then a `connect` under the new name.
 - `close` ends the host's session and listeners and unregisters the host. It replies `ok` even for a host
@@ -90,12 +94,12 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 | 101 | `session` | `host` string; `up` bool | when a session comes up or goes down |
 | 102 | `status` | `host` string; `route` string (as above, or `""` when no session is up and no search runs); `sessions` uint; `streams` uint; `flows` uint; `bytesIn` uint; `bytesOut` uint; `nat` struct of `host` (string, public IPv4 address, empty when unknown), `port` (uint), `firewalled` and `randomized` (bool) | after a status request |
 | 103 | `vpn` | `port` uint; `addresses` array of struct of `host`, `service`, `address` and `name` (strings; `name` is `<service>.<host>.internal`) | after `vpn.start` |
-| 104 | `services` | `host` string; `list` array of service entry (name and kind); `ports` array of struct of `service` (string) and `port` (uint) | when a handshake completes, and when a services message arrives (M3) |
+| 104 | `services` | `host` string; `list` array of service entry (name, kind, port hint and origins); `ports` array of struct of `service` (string) and `port` (uint) | when a handshake completes, and when a services message arrives (M3) |
 | 105 | `reject` | `host` string; `service` string; `code` string (an `HB-` code); `reason` string | when the host rejects a stream |
 | 106 | `error` | `code` string (an `HB-` code); `detail` string | when an error with a code happens |
 | 107 | `handoff.code` | `link` string | after `handoff.listen` |
 | 108 | `handoff.received` | `name` string; `key` string; `appKey` fixed32 | when the TV accepts a box |
-| 109 | `lan` | `host` string; `addresses` array of string; `port` uint | when a handshake carries the host's LAN addresses (its `lan` flag) |
+| 109 | `lan` | `host` string; `addresses` array of string; `port` uint; `discoveryPort` uint | when a handshake carries the host's LAN addresses (its `lan` flag); `discoveryPort` is 0 when the handshake has none, or when it is not 1 to 65535 |
 
 - `status`: `sessions` is 0 or 1, since one session per app and host is the rule ([decisions](../docs/decisions.md) D4).
   `streams` and `flows` count the open TCP streams and UDP flows on the session. `bytesIn` and `bytesOut`
@@ -137,9 +141,13 @@ the docs where they say anything, and where they are silent, take the minimal op
 4. **`ports` in connect.** Each entry is the local port the app saved for that service, or the one the user
    set by hand ([cli](../docs/cli.md), local ports). A port of 0, or a service with no entry, means none saved:
    the engine then binds the host's port hint from the handshake, and if that port is taken or not allowed, the
-   OS picks a free one. The reply and the `services` event report the ports bound, and the app saves them. The
-   hint never crosses the IPC. A saved port for a service the host no longer shares is not bound.
-   Decided (orchestrator, 2026-10-08); the owner may revise.
+   OS picks a free one. The reply and the `services` event report the ports bound, and the app saves them. A saved
+   port for a service the host no longer shares is not bound.
+   The port hint and the origins of each service cross the IPC in its service entry, and only so the in-app browser
+   can map links ([architecture](../docs/architecture.md#the-in-app-browser)). They are never logged, and the app
+   stores them only in its per-host state. Neither goes anywhere else.
+   Revised (owner, 2026-10-10, HoleBridge-hb5.8.12, option A): the hint and the origins were kept off the IPC
+   before that. The owner may revise.
 
 5. **Which application key.** Dart holds the application keys in secure storage and chooses; the engine holds
    no list. Each `connect` carries one. For a host typed as 9 symbols, Dart connects with each held key in turn,

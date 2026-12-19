@@ -28,7 +28,13 @@ class HostView {
 
 /// One service of a host, as the view shows it.
 class ServiceView {
-  const ServiceView({required this.name, required this.kind, this.port});
+  const ServiceView({
+    required this.name,
+    required this.kind,
+    this.port,
+    this.portHint = 0,
+    this.origins = const [],
+  });
 
   final String name;
 
@@ -38,6 +44,13 @@ class ServiceView {
   /// The local port bound for the service, or null when none is bound. Nothing is bound before a
   /// session is up, so the view from the cache has none.
   final int? port;
+
+  /// The service's port on the host, from the handshake's port hint (spec/ipc.md, Encoding). 0 when none.
+  final int portHint;
+
+  /// The origins the host owner listed for the service, for the in-app browser to map links. Empty when
+  /// none are listed. Never logged.
+  final List<String> origins;
 }
 
 /// The route and the engine's NAT view for one host, from its status reply (spec/ipc.md, status).
@@ -105,9 +118,9 @@ class AppController extends ChangeNotifier {
   /// this name before the host is saved, so its events cannot be mapped to an id yet.
   String? _typedName;
 
-  /// The LAN addresses and port the engine reported for [_typedName] in the current try. The engine sends
-  /// them before the connect reply, so they are kept until the host is saved.
-  ({List<String> addresses, int port})? _typedLan;
+  /// The LAN addresses, port and discovery port the engine reported for [_typedName] in the current try. The
+  /// engine sends them before the connect reply, so they are kept until the host is saved.
+  ({List<String> addresses, int port, int discoveryPort})? _typedLan;
 
   /// The end of the addTypedKey calls queued so far, so that each call runs after the one before it. It
   /// never completes with an error, so a call that failed does not stop the calls after it.
@@ -139,6 +152,15 @@ class AppController extends ChangeNotifier {
     await _loadHosts();
     await _ensureRelay();
     notifyListeners();
+  }
+
+  /// The client the requests go through, for the screens that send requests and listen to events of
+  /// their own (the TV handoff screen). It is the same instance for the life of the controller, restarts
+  /// included, because start() keeps the client. Throws StateError before start(), as the other requests do.
+  EngineClient get engineClient {
+    final client = _client;
+    if (client == null) throw StateError('start() has not run');
+    return client;
   }
 
   /// Restarts the engine: the one way the app restarts it. The controller resets what a restarted engine
@@ -199,7 +221,7 @@ class AppController extends ChangeNotifier {
   }
 
   /// Makes sure a session to the host [hostId] is up: sends connect with the host's key, the application
-  /// key it was saved with, its saved LAN addresses and port, its remembered ports, and bind 127.0.0.1
+  /// key it was saved with, its saved LAN addresses, port and discovery port, its remembered ports, and bind 127.0.0.1
   /// (0.0.0.0 when Share with my network is on for the host).
   /// A host the engine already has registered is not sent again, so a port or bind changed since then
   /// reaches the engine only through reconnect. The request waits 75 s, longer than the engine's 60 s
@@ -231,7 +253,9 @@ class AppController extends ChangeNotifier {
     // Listens before the request is sent, so the event cannot pass by unheard.
     final answer = Completer<StatusEvent>();
     final listener = client.events.listen((event) {
-      if (event is StatusEvent && event.host == host.name && !answer.isCompleted) answer.complete(event);
+      if (event is StatusEvent && event.host == host.name && !answer.isCompleted) {
+        answer.complete(event);
+      }
     });
     try {
       final reply = await _send(StatusRequest(host: host.name));
@@ -393,6 +417,7 @@ class AppController extends ChangeNotifier {
           if (lan != null) {
             _save(() => _store.saveLan(added.id, lan.addresses));
             _save(() => _store.saveLanPort(added.id, lan.port));
+            _save(() => _store.saveLanDiscoveryPort(added.id, lan.discoveryPort));
           }
           _applyConnectReply(added.id, reply);
           return added.id;
@@ -436,12 +461,13 @@ class AppController extends ChangeNotifier {
   }
 
   /// Builds the connect request for [host] from the store as it is now (the application key it was saved
-  /// with, its saved LAN addresses and port, its remembered ports, and the bind) and sends it. connect and
-  /// reconnect both send through here, so a setting the request gains later reaches both.
+  /// with, its saved LAN addresses, port and discovery port, its remembered ports, and the bind) and sends it.
+  /// connect and reconnect both send through here, so a setting the request gains later reaches both.
   Future<IpcReply> _sendConnect(Host host) async {
     final appKeys = await _store.appKeys();
     final addresses = await _store.lanAddresses(host.id);
     final lanPort = await _store.lanPort(host.id);
+    final discoveryPort = await _store.lanDiscoveryPort(host.id);
     final ports = await _store.ports(host.id);
     final shared = await _store.shared(host.id);
     return _send(
@@ -449,8 +475,10 @@ class AppController extends ChangeNotifier {
         host: host.name,
         key: host.key,
         appKey: appKeys[host.appKeyIndex],
-        lan: LanAddresses(addresses: addresses, port: lanPort),
-        ports: [for (final entry in ports.entries) PortBinding(service: entry.key, port: entry.value)],
+        lan: LanAddresses(addresses: addresses, port: lanPort, discoveryPort: discoveryPort),
+        ports: [
+          for (final entry in ports.entries) PortBinding(service: entry.key, port: entry.value),
+        ],
         bind: shared ? _allInterfaces : _loopback,
       ),
       timeout: _connectTimeout,
@@ -536,8 +564,18 @@ class AppController extends ChangeNotifier {
       view.cacheLoaded = true;
       final names = await _store.servicesCache(host.id);
       final kinds = await _store.serviceKinds(host.id);
+      final hints = await _store.servicePortHints(host.id);
+      final origins = await _store.serviceOrigins(host.id);
       if (view.services.isEmpty) {
-        view.services = [for (final name in names) ServiceView(name: name, kind: _kindName(kinds[name] ?? 0))];
+        view.services = [
+          for (final name in names)
+            ServiceView(
+              name: name,
+              kind: _kindName(kinds[name] ?? 0),
+              portHint: hints[name] ?? 0,
+              origins: origins[name] ?? const [],
+            ),
+        ];
       }
     }
   }
@@ -578,14 +616,32 @@ class AppController extends ChangeNotifier {
   }
 
   /// Sets the services of a host from a services list (a services event, or a connect reply that is
-  /// ok), and saves them: the names and kinds as the cache, and each bound port.
+  /// ok), and saves them: the names, kinds, port hints and origins as the cache, and each bound port.
   void _applyServices(String hostId, List<ServiceEntry> list, List<PortBinding> ports) {
     final bound = {for (final port in ports) port.service: port.port};
     _viewOf(hostId).services = [
-      for (final entry in list) ServiceView(name: entry.name, kind: _kindName(entry.kind), port: bound[entry.name]),
+      for (final entry in list)
+        ServiceView(
+          name: entry.name,
+          kind: _kindName(entry.kind),
+          port: bound[entry.name],
+          portHint: entry.portHint,
+          origins: entry.origins,
+        ),
     ];
     _save(() => _store.saveServices(hostId, [for (final entry in list) entry.name]));
-    _save(() => _store.saveServiceKinds(hostId, {for (final entry in list) entry.name: entry.kind}));
+    _save(
+      () => _store.saveServiceKinds(hostId, {for (final entry in list) entry.name: entry.kind}),
+    );
+    _save(
+      () => _store.saveServicePortHints(hostId, {
+        for (final entry in list) entry.name: entry.portHint,
+      }),
+    );
+    _save(
+      () =>
+          _store.saveServiceOrigins(hostId, {for (final entry in list) entry.name: entry.origins}),
+    );
     for (final port in ports) {
       _save(() => _store.savePort(hostId, port.service, port.port));
     }
@@ -621,7 +677,9 @@ class AppController extends ChangeNotifier {
         final id = _idOf(host);
         if (id != null && !up) {
           final view = _viewOf(id);
-          if (view.route == 'lan' || view.route == 'direct' || view.route == 'relay') view.route = '';
+          if (view.route == 'lan' || view.route == 'direct' || view.route == 'relay') {
+            view.route = '';
+          }
         }
         break;
       case ServicesEvent(:final host, :final list, :final ports):
@@ -632,14 +690,15 @@ class AppController extends ChangeNotifier {
         final id = _idOf(host);
         if (id != null) _viewOf(id).lastErrorCode = code;
         break;
-      case LanEvent(:final host, :final addresses, :final port):
+      case LanEvent(:final host, :final addresses, :final port, :final discoveryPort):
         final id = _idOf(host);
         if (id != null) {
           _save(() => _store.saveLan(id, addresses));
           _save(() => _store.saveLanPort(id, port));
+          _save(() => _store.saveLanDiscoveryPort(id, discoveryPort));
         } else if (host == _typedName) {
           // The host of an addTypedKey connect is not saved until its reply: keep the event for then.
-          _typedLan = (addresses: addresses, port: port);
+          _typedLan = (addresses: addresses, port: port, discoveryPort: discoveryPort);
         }
         break;
       case ErrorEvent(:final code):

@@ -188,6 +188,48 @@ void main() {
       expect(await store.servicesCache(a.id), ['web', 'ssh'], reason: 'the names cache is unchanged');
     });
 
+    test('servicePortHints and serviceOrigins round-trip per host and go with the host', () async {
+      final backend = MemoryBackend();
+      final store = HostStore(backend);
+      final gone = await store.addHost(name: 'Gone', key: keyA, appKey: appKeyA);
+      final kept = await store.addHost(name: 'Kept', key: keyB, appKey: appKeyA);
+      await store.saveServicePortHints(gone.id, {'web': 8096});
+      await store.saveServiceOrigins(gone.id, {'web': ['https://jellyfin.example']});
+      await store.saveServicePortHints(kept.id, {'ssh': 22});
+      await store.saveServiceOrigins(kept.id, {'ssh': <String>[]});
+
+      expect(await store.servicePortHints(gone.id), {'web': 8096});
+      expect(await store.serviceOrigins(gone.id), {'web': ['https://jellyfin.example']});
+      expect(await store.servicePortHints(kept.id), {'ssh': 22});
+      expect(await store.serviceOrigins(kept.id), {'ssh': <String>[]});
+      expect(await HostStore(backend).serviceOrigins(gone.id), {'web': ['https://jellyfin.example']});
+
+      await store.removeHost(gone.id);
+
+      expect(await store.servicePortHints(gone.id), isEmpty);
+      expect(await store.serviceOrigins(gone.id), isEmpty);
+      expect(await store.servicePortHints(kept.id), {'ssh': 22});
+    });
+
+    test('a state file written without port hints or origins reads them as none', () async {
+      final backend = MemoryBackend();
+      final store = HostStore(backend);
+      final host = await store.addHost(name: 'Old', key: keyA, appKey: appKeyA);
+      // The state an earlier version wrote: no portHints key and no origins key.
+      backend.entries['host.${host.id}'] = jsonEncode({
+        'services': ['web'],
+        'kinds': {'web': 2},
+        'ports': {},
+        'pins': {},
+        'lan': [],
+        'vpn': [],
+      });
+
+      expect(await store.servicePortHints(host.id), isEmpty);
+      expect(await store.serviceOrigins(host.id), isEmpty);
+      expect(await store.serviceKinds(host.id), {'web': 2});
+    });
+
     test('a state file written without kinds or a LAN port reads them as none', () async {
       final backend = MemoryBackend();
       final store = HostStore(backend);
@@ -217,6 +259,66 @@ void main() {
 
       expect(await store.lanPort(a.id), 4433);
       expect(await store.lanPort(b.id), 0);
+    });
+
+    test('lanDiscoveryPort is 0 until saved, then round-trips per host', () async {
+      final store = HostStore(MemoryBackend());
+      final a = await store.addHost(name: 'A', key: keyA, appKey: appKeyA);
+      final b = await store.addHost(name: 'B', key: keyB, appKey: appKeyA);
+
+      expect(await store.lanDiscoveryPort(a.id), 0);
+      await store.saveLanDiscoveryPort(a.id, 27420);
+
+      expect(await store.lanDiscoveryPort(a.id), 27420);
+      expect(await store.lanDiscoveryPort(b.id), 0);
+    });
+
+    test('the LAN discovery port is saved with the LAN addresses and port, and survives a new store', () async {
+      final backend = MemoryBackend();
+      final store = HostStore(backend);
+      final host = await store.addHost(name: 'A', key: keyA, appKey: appKeyA);
+      await store.saveLan(host.id, ['192.0.2.10']);
+      await store.saveLanPort(host.id, 4433);
+      await store.saveLanDiscoveryPort(host.id, 27420);
+
+      final reopened = HostStore(backend);
+      expect(await reopened.lanAddresses(host.id), ['192.0.2.10']);
+      expect(await reopened.lanPort(host.id), 4433);
+      expect(await reopened.lanDiscoveryPort(host.id), 27420);
+    });
+
+    test('a state file written without a discovery port reads it as 0', () async {
+      final backend = MemoryBackend();
+      final store = HostStore(backend);
+      final host = await store.addHost(name: 'Old', key: keyA, appKey: appKeyA);
+      // The state an earlier version wrote: a LAN port and no discovery port.
+      backend.entries['host.${host.id}'] = jsonEncode({
+        'services': ['web'],
+        'ports': {},
+        'pins': {},
+        'lanPort': 4433,
+        'lan': ['192.0.2.10'],
+        'vpn': [],
+      });
+
+      expect(await store.lanDiscoveryPort(host.id), 0);
+      expect(await store.lanPort(host.id), 4433);
+    });
+
+    test('removeHost deletes the LAN discovery port with the host', () async {
+      final backend = MemoryBackend();
+      final store = HostStore(backend);
+      final gone = await store.addHost(name: 'Gone', key: keyA, appKey: appKeyA);
+      final kept = await store.addHost(name: 'Kept', key: keyB, appKey: appKeyA);
+      for (final id in [gone.id, kept.id]) {
+        await store.saveLanDiscoveryPort(id, 27420);
+      }
+
+      await store.removeHost(gone.id);
+
+      expect(await store.lanDiscoveryPort(gone.id), 0);
+      expect(backend.entries.keys.where((key) => key.contains(gone.id)), isEmpty);
+      expect(await store.lanDiscoveryPort(kept.id), 27420);
     });
 
     test('removeHost deletes the service kinds and the LAN port with the host', () async {

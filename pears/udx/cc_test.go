@@ -17,9 +17,6 @@ const (
 	sendWindow        = 128 // packets in flight in the fixed-window baseline
 )
 
-// ccRTT is the RTT the synthetic acks carry in the BBR tests.
-const ccRTT = 50 * time.Millisecond
-
 // A new stream starts with the upstream window and token bucket, and no RTT sample yet.
 func TestNewStreamStartsWithUpstreamWindowAndPacing(t *testing.T) {
 	defer failOnPanic(t)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 // gets no directory.
 func TestShareBannerHasTheHostLinesAndNoRelay(t *testing.T) {
 	interruptedHost(t)
+	asTerminal(t)
 	dir := shortDir(t)
 	_, appKey, _ := vectors(t)
 	writeAppKey(t, dir, appKey)
@@ -45,6 +47,30 @@ func TestShareBannerHasTheHostLinesAndNoRelay(t *testing.T) {
 	if reqs[0].Dir != "" || !reqs[0].LAN {
 		t.Errorf("the request has Dir %q and LAN %t, want no directory and LAN on", reqs[0].Dir, reqs[0].LAN)
 	}
+}
+
+// A share whose stdout is not a terminal prints no key block: the temporary key is not in its output, and the line
+// that stands in for the block says to run share in a terminal. The other banner lines are still printed.
+func TestShareBannerWithholdsTheKeyWhenStdoutIsNotATerminal(t *testing.T) {
+	interruptedHost(t)
+	dir := shortDir(t)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+
+	stdout, stderr, err := callCommand(shareWith(&fakeHostRunner{lan: "192.0.2.10"}), dir, "8080")
+	if err != nil {
+		t.Fatalf("%v (stderr %q)", err, stderr)
+	}
+	if keyLinkIn(stdout) != "" || qrBlockLines(stdout) != 0 || keyLine(stdout) != "" {
+		t.Error("the share banner prints a key block to a stdout that is not a terminal")
+	}
+	if !hasLine(stdout, shareKeyHint) {
+		t.Errorf("stdout has no line %q: %q", shareKeyHint, stdout)
+	}
+	if !lineHas(stdout, "LAN: listening on 192.0.2.10") {
+		t.Errorf("stdout has no LAN line: %q", stdout)
+	}
+	assertNoSecret(t, "share", stdout+stderr, hex.EncodeToString(appKey[:]))
 }
 
 // A share with no --name or --kind names its service after the port and leaves the kind to detection.
