@@ -2,10 +2,11 @@
 // screens (docs/cli.md#the-app, docs/architecture.md#sessions-and-reconnects). It holds no business logic:
 // AppController owns every engine request, and the screens take what they need from it.
 import 'dart:async';
+import 'dart:io' as io show Platform;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,20 +17,26 @@ import 'browser/cert_trust.dart';
 import 'browser/origin_map.dart';
 import 'browser/platform_adapter.dart';
 import 'browser/profiles.dart';
+import 'browser/webview_adapter.dart';
+import 'browser/webview_profile.dart';
+import 'browser/webview_shim_channel.dart';
 import 'engine/engine_host.dart';
 import 'engine/ipc_codec.dart' show IpcDesync;
 import 'engine/lifecycle.dart';
+import 'errors.g.dart';
+import 'links/incoming_links.dart';
 import 'store/host_store.dart';
 import 'tv/tv_focus.dart';
 import 'ui/add_host_screen.dart';
 import 'ui/diagnostics_screen.dart';
 import 'ui/error_view.dart';
+import 'ui/handoff_send_screen.dart';
 import 'ui/handoff_tv_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/host_screen.dart';
 import 'ui/service_tile.dart' show vpnNameOf;
 import 'ui/settings_screen.dart';
-import 'vpn/vpn_mode_control.dart';
+import 'vpn/vpn_controller.dart';
 
 /// The app version (app/pubspec.yaml), the engine's package version (app/engine/package.json, the only
 /// engine version there is) and the wire protocol version (docs/architecture.md, wire protocol v1).
@@ -40,34 +47,16 @@ const _protocolVersion = '1';
 /// The code of an engine that did not start (spec/errors.json).
 const _engineDownCode = 'HB-ENGINE-DOWN';
 
-/// VPN mode until the VPN controller exists. It is off, and turning it on is refused, which the settings
-/// screen shows as a notice.
-// ponytail: stub until HoleBridge-hb5.5.9 (VpnController) lands; swap it in where this is passed.
-class _VpnNotReady implements VpnState, VpnModeControl {
-  const _VpnNotReady();
+/// Probes this device's WebView (lib/src/browser/webview_profile.dart): the Android shim, and the OS version
+/// on iOS and macOS.
+Future<WebViewProbe> _probeWebView() => probeWebView(
+  platform: defaultTargetPlatform,
+  shim: const MethodChannelWebViewShim(),
+  operatingSystemVersion: io.Platform.operatingSystemVersion,
+);
 
-  @override
-  bool get enabled => false;
-
-  @override
-  Future<void> enable() async {
-    throw PlatformException(code: 'vpn-not-ready');
-  }
-
-  @override
-  Future<void> disable() async {}
-}
-
-/// Stands in for the WebView adapter until HoleBridge-hb5.8.22 (the owner's choice of WebView plugin) lands.
-/// No platform has a WebView yet, so the browser mode is system (_HoleBridgeAppState._browserMode) and the
-/// browser screen never asks for a profile or a view. If it asks anyway, these throw, and the screen shows
-/// its own "Could not open this service." instead of crashing.
-const _noWebViewMessage = 'no WebView adapter yet (HoleBridge-hb5.8.22)';
-
-BrowserWebView _noWebView(Object? profile, WebViewHandlers handlers) =>
-    throw UnsupportedError(_noWebViewMessage);
-
-Future<Object> _noStore(String storeId) => throw UnsupportedError(_noWebViewMessage);
+/// What a device without a usable WebView reports, also before the probe has answered.
+const _noWebViewProbe = WebViewProbe(webViewAvailable: false, perServiceStorage: false);
 
 /// Opens a service's address in the system browser (BrowserScreen.launchExternal).
 Future<bool> _launchExternal(Uri url) => launchUrl(url, mode: LaunchMode.externalApplication);
@@ -97,6 +86,11 @@ class HoleBridgeApp extends StatefulWidget {
     required this.store,
     required this.platform,
     this.detectTv,
+    this.links,
+    this.createWebView,
+    this.profiles,
+    this.webViewProbe,
+    this.launchExternal,
   });
 
   final EngineHost host;
@@ -109,14 +103,35 @@ class HoleBridgeApp extends StatefulWidget {
   /// The answer is read once, at start, and a failed or slow answer (over 2 s) counts as not a TV.
   final Future<bool> Function()? detectTv;
 
+  /// The links the app is opened with, the first one included (the app_links plugin in lib/main.dart). A key
+  /// link opens Add host with the link filled in, a handoff link opens the handoff send screen, and anything
+  /// else shows its error (lib/src/links/incoming_links.dart). Null, the default, means no links.
+  final Stream<String>? links;
+
+  /// Creates the in-app browser's WebViews. Null, the default, is the real adapter (webViewFor).
+  final WebViewFactory? createWebView;
+
+  /// The per-service storage profiles of separate mode. Null, the default, is the platform's stores
+  /// (openStoreProfile).
+  final Profiles? profiles;
+
+  /// Probes the WebView once, at start, for the browser mode. Null, the default, is probeWebView over the Android
+  /// shim. A probe that fails counts as no WebView.
+  final Future<WebViewProbe> Function()? webViewProbe;
+
+  /// Opens an address in the system browser. Null, the default, is url_launcher as an external application.
+  final Future<bool> Function(Uri url)? launchExternal;
+
   @override
   State<HoleBridgeApp> createState() => _HoleBridgeAppState();
 }
 
 class _HoleBridgeAppState extends State<HoleBridgeApp> {
-  static const _vpn = _VpnNotReady();
-
   late final AppController _controller = AppController(widget.host, widget.store);
+
+  /// VPN mode, on the channel the Android VpnService answers (app/android, VpnChannel). The switch is shown on
+  /// Android only, so other platforms never call the channel.
+  late final VpnController _vpn = VpnController(_controller, widget.store, const MethodChannel('holebridge/vpn'));
   late final EngineLifecycle _lifecycle = EngineLifecycle(widget.host, _vpn, widget.platform);
 
   /// The home screen follows this. A ValueNotifier, not a rebuilt MaterialApp.home, because the navigator
@@ -125,6 +140,15 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
 
   /// The navigator of the app, so a screen's Settings button can push the settings route.
   final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
+
+  /// The messenger of the app, for the error of a link that is not valid.
+  final GlobalKey<ScaffoldMessengerState> _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  /// The listener on [HoleBridgeApp.links], or null when the app gets no links.
+  StreamSubscription<String>? _links;
+
+  /// Links that arrived before the engine ran, opened once it runs: the screens they open send requests.
+  final List<LinkAction> _waitingLinks = [];
 
   /// Whether the lifecycle observer and the controller listener are added, so teardown removes them only
   /// when they were added.
@@ -137,12 +161,28 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   @override
   void initState() {
     super.initState();
+    _engine.addListener(_openWaitingLinks);
+    _links = widget.links?.listen((text) => _openLink(actionFor(text)));
     unawaited(_start());
   }
 
   /// Whether this device is a TV. It is set in _start, before the first screen shows, so the add-host screen
   /// and the browser mode are built with the answer.
   bool _isTv = false;
+
+  /// What the WebView probe found, read by [_browserMode]. The probe starts in _start, next to [_isTv], and
+  /// does not hold the first screen; until it answers this is no WebView.
+  WebViewProbe _probe = _noWebViewProbe;
+
+  /// Probes the WebView once. A probe that throws reports no WebView, so the browser falls back to the system
+  /// browser (or the address on a TV).
+  Future<WebViewProbe> _probeOnce() async {
+    try {
+      return await (widget.webViewProbe ?? _probeWebView)();
+    } catch (_) {
+      return _noWebViewProbe;
+    }
+  }
 
   /// Asks whether this device is a TV. Without a detect function it is false. A detect that throws, or
   /// takes more than 2 s, is false too, so a missing or slow answer never holds the first screen.
@@ -168,6 +208,8 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       return;
     }
     _isTv = await _detectTv();
+    // Not awaited: the mode is read when a service opens, and until the probe answers it is no WebView.
+    unawaited(_probeOnce().then((probe) => _probe = probe));
     if (!mounted) return;
     _started = true;
     if (!_observing) {
@@ -208,6 +250,8 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       WidgetsBinding.instance.removeObserver(_lifecycle);
     }
     _observing = false;
+    unawaited(_links?.cancel());
+    _vpn.dispose();
     _controller.dispose();
     _engine.dispose();
     super.dispose();
@@ -215,6 +259,54 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
 
   /// Pushes the settings route. The Settings buttons of the home and host screens call it.
   void _openSettings() => unawaited(_navigator.currentState?.pushNamed<void>('/settings'));
+
+  /// Opens what a link the app was opened with asks for (lib/src/links/incoming_links.dart): Add host with the
+  /// key link filled in, the handoff send screen, or the error of a link that is not valid. A link that
+  /// arrives before the engine runs waits for it.
+  void _openLink(LinkAction action) {
+    final navigator = _navigator.currentState;
+    if (navigator == null || _engine.value != _Engine.running) {
+      _waitingLinks.add(action);
+      return;
+    }
+    switch (action) {
+      case AddHostFromLink(:final link):
+        unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => _addHostScreen(initialLink: link))));
+      case SendHandoff(:final link):
+        final client = _controller.engineClient;
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (_) => HandoffSendScreen(link: link, client: client, store: widget.store),
+            ),
+          ),
+        );
+      case InvalidLink(:final code):
+        _messenger.currentState?.showSnackBar(SnackBar(content: Text('$code: ${errorCatalog[code]?.title ?? ''}')));
+    }
+  }
+
+  /// Opens the links that waited for the engine, once it runs.
+  void _openWaitingLinks() {
+    if (_engine.value != _Engine.running || _waitingLinks.isEmpty) return;
+    final waiting = List<LinkAction>.of(_waitingLinks);
+    _waitingLinks.clear();
+    // After this frame: the navigator may be rebuilding for the engine that just started.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) waiting.forEach(_openLink);
+    });
+  }
+
+  /// The add-host screen, with [initialLink] when a key link opened the app.
+  Widget _addHostScreen({String? initialLink}) => AddHostScreen(
+    controller: _controller,
+    store: widget.store,
+    isTv: _isTv,
+    hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+    onAddFromPhone: _isTv ? _openHandoff : null,
+    onOpenSettings: _openSettings,
+    initialLink: initialLink,
+  );
 
   /// Pushes the TV handoff screen of Add from phone (docs/architecture.md#adding-a-host-to-a-tv-handoff). The
   /// add-host screens offer Add from phone only on a TV, and only once the engine runs, so the client is there;
@@ -238,15 +330,15 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     );
   }
 
-  /// The browser mode of this device (docs/architecture.md#the-in-app-browser). Without a WebView every platform
-  /// gets system, so a web service opens in the system browser, except a TV, which gets addressOnly and shows
-  /// the address instead.
+  /// The browser mode of this device (docs/architecture.md#the-in-app-browser), from the WebView probe: separate
+  /// with per-service storage, shared with a WebView only, and without a WebView the system browser, or the
+  /// address only on a TV. Linux has no WebView whatever the probe says (platformCaps).
   BrowserMode get _browserMode => modeFor(
     platformCaps(
       platform: defaultTargetPlatform,
       isTv: _isTv,
-      webViewAvailable: false,
-      perServiceStorage: false,
+      webViewAvailable: _probe.webViewAvailable,
+      perServiceStorage: _probe.perServiceStorage,
     ),
   );
 
@@ -264,12 +356,27 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   Future<void> _openService(String hostId, ServiceView service) async {
     final navigator = _navigator.currentState;
     if (navigator == null) return;
-    String? vpnName;
-    if (_vpn.enabled) {
-      final host = await _hostOf(hostId);
-      if (host == null || !mounted) return;
-      vpnName = vpnNameOf(service.name, host.name);
-    }
+    final host = await _hostOf(hostId);
+    final lanAddresses = await widget.store.lanAddresses(hostId);
+    if (host == null || !mounted) return;
+    final vpnMode = _vpn.enabled;
+    final vpnName = vpnMode ? vpnNameOf(service.name, host.name) : null;
+    // Links to a service's real address (a host LAN address at its port, or a listed origin) map onto the tunnel.
+    final originContext = OriginContext(
+      lanAddresses: lanAddresses,
+      services: [
+        for (final s in _controller.view(hostId).services)
+          ServiceOrigin(
+            name: s.name,
+            kind: s.kind,
+            portHint: s.portHint,
+            origins: s.origins,
+            localPort: s.port,
+            vpnName: vpnNameOf(s.name, host.name),
+          ),
+      ],
+      vpnMode: vpnMode,
+    );
     unawaited(
       navigator.push(
         MaterialPageRoute<void>(
@@ -277,15 +384,14 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
             hostId: hostId,
             service: service,
             mode: _browserMode,
+            isTv: _isTv,
             tryOpening: service.kind == 'unknown',
-            // No page loads without a WebView, so no link is mapped yet. The host's LAN addresses and the
-            // services' origins belong here once the WebView arrives (HoleBridge-hb5.8.22).
-            originContext: const OriginContext(lanAddresses: [], services: [], vpnMode: false),
+            originContext: originContext,
             vpnName: vpnName,
-            profiles: PlatformProfiles(_noStore),
+            profiles: widget.profiles ?? const PlatformProfiles(openStoreProfile),
             trust: CertTrust(widget.store),
-            createWebView: _noWebView,
-            launchExternal: _launchExternal,
+            createWebView: widget.createWebView ?? webViewFor,
+            launchExternal: widget.launchExternal ?? _launchExternal,
           ),
         ),
       ),
@@ -352,14 +458,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
         vpn: _vpn,
         onOpenDiagnostics: () => Navigator.of(context).pushNamed('/diagnostics'),
       ),
-      '/add-host' => AddHostScreen(
-        controller: _controller,
-        store: widget.store,
-        isTv: _isTv,
-        hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
-        onAddFromPhone: _isTv ? _openHandoff : null,
-        onOpenSettings: _openSettings,
-      ),
+      '/add-host' => _addHostScreen(),
       '/diagnostics' => _DiagnosticsPage(controller: _controller, store: widget.store),
       '/host' => _hostScreen(settings.arguments! as String),
       _ => _home(),
@@ -371,6 +470,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     return MaterialApp(
       title: 'HoleBridge',
       navigatorKey: _navigator,
+      scaffoldMessengerKey: _messenger,
       home: _home(),
       onGenerateRoute: _route,
       builder: _overNavigator,

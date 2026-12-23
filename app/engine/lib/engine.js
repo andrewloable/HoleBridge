@@ -185,6 +185,7 @@ function createEngine({
   const handoffTurn = turns()
   let relay = null // { key, appKey } of the relay, or null for none
   let dht = null // the DHT the engine dials with, once made
+  let bootstrap = testnetBootstrap // the DHT's bootstrap nodes: undefined for the public DHT, or a testnet's
   let making = null // the promise of the DHT being made, so that two requests make one
   let front = null // the VPN front, or null
   let hand = null // the TV's handoff listener, or null
@@ -204,7 +205,7 @@ function createEngine({
     if (dht !== null) return Promise.resolve(dht)
     if (making === null) {
       const pending = createDht({
-        bootstrap: testnetBootstrap,
+        bootstrap,
         relayKey: relay ? relay.key : undefined,
         appKey: relay ? relay.appKey : undefined
       }).then((made) => {
@@ -409,21 +410,34 @@ function createEngine({
     return err // no code to report: the connection just ends
   }
 
-  // bind(h, session) binds the host's services for a session, once per session (see bindServices).
+  // bind(h, session) binds the host's services for a session, once per session (see bindServices). It also applies each
+  // services push of the session (protocol message 8, after a host reload) once the binding before it has finished: a
+  // push of a session that is no longer the host's is ignored, and a failure is logged by its code only.
   function bind(h, session) {
     if (h.bound !== null && h.bound.session === session) return h.bound.result
-    const result = bindServices(h, session)
-    h.bound = { session, result }
+    const result = bindServices(h, session, session.services, true)
+    const bound = { session, result }
+    h.bound = bound
+    // pushes runs the pushes one after another, after the handshake's binding; result stays that binding's.
+    let pushes = result.catch(() => {})
+    session.on('services', (list) => {
+      if (h.closed || h.bound !== bound) return
+      pushes = pushes
+        .then(() => (h.closed || h.bound !== bound ? null : bindServices(h, session, list, false)))
+        .catch((err) => log.warn('a services push could not be applied', { code: err.code }))
+    })
     return result
   }
 
-  // bindServices makes the TCP listeners and the UDP ports of a session's services, and a UdpServices on the session. The
-  // services of the previous session lose their UdpServices, and their flows end; their ports stay bound (portSocket).
-  async function bindServices(h, session) {
+  // bindServices makes the TCP listeners and the UDP ports of a list of a session's services, and emits the services
+  // event. fresh is true for the handshake's list: the services of the previous session lose their UdpServices, and
+  // their flows end; their ports stay bound (portSocket). A push (fresh false) updates the session's UdpServices, so the
+  // flows of an unchanged UDP service go on.
+  async function bindServices(h, session, services, fresh) {
     if (h.closed) throw usage('the host was closed')
-    // The handshake's services are checked here, before anything is bound: a bad name or a service past SERVICE_CAP is
+    // The host's services are checked here, before anything is bound: a bad name or a service past SERVICE_CAP is
     // left out. The log names no service, only the code.
-    const { kept, dropped } = keptServices(session.services)
+    const { kept, dropped } = keptServices(services)
     if (dropped && !h.limitLogged) {
       h.limitLogged = true
       log.warn('services were left out: a bad name, or more than the limit', { code: 'HB-LIMIT-REACHED' })
@@ -440,15 +454,17 @@ function createEngine({
     h.services = wire.map((s) => s.name)
     const tcp = await h.listeners.set(listed, h.remembered)
     if (h.closed) throw usage('the host was closed')
-    dropUdp(h)
-    h.udp = new UdpServices({
-      session,
-      bind: h.bindAddress,
-      clock,
-      log,
-      createSocket: () => portSocket(h),
-      bytes: h.bytes
-    })
+    if (fresh || h.udp === null) {
+      dropUdp(h)
+      h.udp = new UdpServices({
+        session,
+        bind: h.bindAddress,
+        clock,
+        log,
+        createSocket: () => portSocket(h),
+        bytes: h.bytes
+      })
+    }
     const udpPorts = h.udp.set(listed, h.remembered)
     h.udpPorts = udpPorts
     const pruned = closeSlotsExcept(h, Object.values(udpPorts))
@@ -735,7 +751,7 @@ function createEngine({
   async function relayRequest({ key, appKey }) {
     const next = key === '' ? null : { key, appKey }
     const made = await createDht({
-      bootstrap: testnetBootstrap,
+      bootstrap,
       relayKey: next ? next.key : undefined,
       appKey: next ? next.appKey : undefined
     })
@@ -800,6 +816,19 @@ function createEngine({
     })
   }
 
+  // testnet points the engine at a local test DHT (spec/ipc.md, testnet): only debug builds of the app send it, and only
+  // before the engine has made its DHT, which a connect, relay or handoff request does.
+  async function testnet({ bootstrap: nodes }) {
+    if (dht !== null || making !== null) throw usage('the DHT is already made')
+    if (nodes.length === 0 || nodes.length > 16) throw usage('testnet wants 1 to 16 bootstrap nodes')
+    bootstrap = nodes.map((node) => {
+      const m = /^([\d.]+):([1-9]\d{0,4})$/.exec(node)
+      const port = m ? Number(m[2]) : 0
+      if (!m || !isIPv4(m[1]) || port > 65535) throw usage('a bootstrap node is not IPv4 host:port')
+      return { host: m[1], port }
+    })
+  }
+
   const handlers = {
     connect: request('connect', connect),
     close: request('close', close),
@@ -809,7 +838,8 @@ function createEngine({
     'handoff.cancel': request('handoff.cancel', () => handoffTurn(async () => stopHandoff())),
     'handoff.send': request('handoff.send', handoffSend),
     'vpn.start': request('vpn.start', vpnStart),
-    'vpn.stop': request('vpn.stop', () => vpnTurn(stopFront))
+    'vpn.stop': request('vpn.stop', () => vpnTurn(stopFront)),
+    testnet: request('testnet', testnet)
   }
 
   const server = ipc.createServer({ send, handlers })

@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "bare": "1.34.1",
+    "bare-link": "4.3.0",
     "bare-pack": "2.2.3",
     "blind-relay": "1.6.1",
     "brittle": "4.4.0"

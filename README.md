@@ -40,8 +40,8 @@ later: keys scoped to some of your services, expiring keys and an optional PIN
 
 ## Planned usage
 
-On the machine with the services, install the host (or run it with Docker, see
-[docs/cli.md](docs/cli.md#install)):
+On the machine with the services, install the host (or run it with Docker; the full guide is
+[docs/install.md](docs/install.md)):
 
 ```sh
 curl -fsSL https://holebridge.app/install.sh | sh
@@ -89,7 +89,8 @@ Web services open in the app's own browser, each with its own logins. Other apps
 media player, an SSH client) use the `127.0.0.1` address shown. On phones and TVs, turn on **VPN
 mode** instead: every app on the device then reaches the services by name, such as
 `jellyfin.living-room.internal`, even with HoleBridge closed. Keys are case-insensitive and the
-dashes are optional. Details: [docs/cli.md](docs/cli.md).
+dashes are optional. Details: [docs/cli.md](docs/cli.md); using other apps on each kind of device:
+[docs/apps.md](docs/apps.md).
 
 ## How it works
 

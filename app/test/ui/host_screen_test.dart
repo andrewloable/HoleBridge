@@ -3,7 +3,7 @@
 // controller. The FakeEngineHost records the requests the controller sends and delivers the engine's frames,
 // which is the fake client these tests need: the controller builds its own EngineClient on the host.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';

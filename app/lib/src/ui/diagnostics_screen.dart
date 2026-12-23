@@ -3,7 +3,7 @@
 // with Copy diagnostics and Report a problem. Both copy and report are redacted (diagnostics/redact.dart).
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 

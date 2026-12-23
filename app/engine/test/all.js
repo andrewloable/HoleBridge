@@ -25,6 +25,10 @@ require('./vpn-dns.test.js')
 require('./vpn-front.test.js')
 require('./engine.test.js')
 require('./engine-edge.test.js')
+require('./engine-reload.test.js')
 require('./hold.test.js')
 require('./reload.test.js')
+// log-secrets.test.js runs the scenario suite inside its log capture, so it comes first; the next line is then
+// served from the module cache and does not run the suite twice.
+require('./log-secrets.test.js')
 require('./e2e.test.js')

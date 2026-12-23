@@ -243,6 +243,18 @@ copies them into app/assets/licenses/. The host and relay archives do not contai
 | lwip (heiher fork) | commit e22c9d2 | BSD-3-Clause | Copyright (c) 2001, 2002 Swedish Institute of Computer Science |
 | yaml (hev branch of libyaml 0.2.5) | commit efa3611 | MIT | Copyright (c) 2017-2020 Ingy döt Net; Copyright (c) 2006-2016 Kirill Simonov (libyaml); Copyright (c) 2022 hev (branch) |
 
+## Android libraries (Gradle)
+
+The Gradle libraries the Android app ships for the in-app browser (decisions D40), at the versions the
+release build resolves (`./gradlew :app:dependencies --configuration releaseRuntimeClasspath` in app/android).
+The Apache-2.0 text is app/licenses/androidx-libraries/LICENSE, which app/tool/collect_app_licenses.sh copies
+into the app's licenses.
+
+| Library | Version | License | Copyright |
+|---|---|---|---|
+| androidx.webkit:webkit | 1.15.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.annotation:annotation | 1.10.0 | Apache-2.0 | Copyright The Android Open Source Project |
+
 ## Ported code
 
 Code ported from upstream libraries into this repo (decisions D31 and D34). Each port adds a row with
@@ -293,11 +305,16 @@ license texts in the app (flutter_assets/NOTICES.Z).
 
 | Package | Version | License |
 |---|---|---|
+| app_links | 7.2.2 | Apache-2.0 |
+| app_links_linux | 1.0.5 | Apache-2.0 |
+| app_links_platform_interface | 2.0.4 | Apache-2.0 |
+| app_links_web | 1.0.5 | Apache-2.0 |
 | args | 2.7.0 | BSD-3-Clause |
 | characters | 1.4.1 | BSD-3-Clause |
 | code_assets | 1.2.1 | BSD-3-Clause |
 | collection | 1.19.1 | BSD-3-Clause |
 | crypto | 3.0.7 | BSD-3-Clause |
+| cupertino_ui | 1.1.8 | BSD-3-Clause |
 | ffi | 2.2.0 | BSD-3-Clause |
 | ffi_leak_tracker | 0.1.2 | BSD-3-Clause |
 | flutter_pear_bare | 0.4.9 | MIT |
@@ -308,13 +325,16 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | flutter_secure_storage_web | 2.1.1 | BSD-3-Clause |
 | flutter_secure_storage_windows | 4.2.2 | BSD-3-Clause |
 | hooks | 2.0.2 | BSD-3-Clause |
+| intl | 0.20.3 | BSD-3-Clause |
 | jni | 1.1.0 | BSD-3-Clause |
 | jni_flutter | 1.0.4+1 | BSD-3-Clause |
 | jni_util | 1.0.0 | BSD-3-Clause |
+| listen | 1.0.1 | BSD-3-Clause |
 | logging | 1.3.0 | BSD-3-Clause |
 | material_color_utilities | 0.13.0 | Apache-2.0 |
+| material_ui | 1.14.0 | BSD-3-Clause |
 | menu_base | 0.1.1 | MIT |
-| meta | 1.18.3 | BSD-3-Clause |
+| meta | 1.19.0 | BSD-3-Clause |
 | objective_c | 9.5.0 | BSD-3-Clause |
 | package_config | 3.0.0 | BSD-3-Clause |
 | path | 1.9.1 | BSD-3-Clause |
@@ -346,6 +366,10 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | url_launcher_windows | 3.1.6 | BSD-3-Clause |
 | vector_math | 2.4.3 | BSD-3-Clause |
 | web | 1.1.1 | BSD-3-Clause |
+| webview_flutter | 4.14.1 | BSD-3-Clause |
+| webview_flutter_android | 4.14.1 | BSD-3-Clause |
+| webview_flutter_platform_interface | 2.15.1 | BSD-3-Clause |
+| webview_flutter_wkwebview | 3.27.2 | BSD-3-Clause |
 | win32 | 6.4.0 | BSD-3-Clause |
 | xdg_directories | 1.1.0 | BSD-3-Clause |
 | yaml | 3.1.4 | MIT |
@@ -372,7 +396,7 @@ they are listed because check-notices.js checks every hosted package in app/pubs
 | stack_trace | 1.12.2 | BSD-3-Clause |
 | stream_channel | 2.1.4 | BSD-3-Clause |
 | sync_http | 0.3.1 | BSD-3-Clause |
-| test_api | 0.7.12 | BSD-3-Clause |
+| test_api | 0.7.14 | BSD-3-Clause |
 | vm_service | 15.3.0 | BSD-3-Clause |
 | webdriver | 3.2.0 | Apache-2.0 |
 

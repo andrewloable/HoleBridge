@@ -66,6 +66,7 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 | 7 | `handoff.send` | `link` string; `name` string; `key` string; `appKey` fixed32 |
 | 8 | `vpn.start` | `services` array of struct of `host`, `service` and `address` (strings) and `port` (uint); `dnsUpstream` array of string |
 | 9 | `vpn.stop` | none |
+| 10 | `testnet` | `bootstrap` array of string |
 
 - `connect` registers the host under `host`, with its key, application key, requested local ports and
   bind address, and binds the listeners. It opens the host's session if none is up, so the reply can
@@ -85,6 +86,11 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 - `vpn.start`: `port` is the service's local listener port, kept for the engine's bookkeeping; the front routes
   by address, not by this port (point 7). `address` is the service's VPN address, in the range 198.18.0.0/16
   ([architecture](../docs/architecture.md#vpn-mode-android-and-ios)). `dnsUpstream` is in point 7.
+- `testnet` points the engine at a local test DHT instead of the public one, for the app's end-to-end tests.
+  `bootstrap` is 1 to 16 nodes, each an IPv4 `host:port`. The engine takes it only before it has made its DHT
+  (a `connect`, `relay` or handoff request makes it); after that, and for a bad list, it replies `ok` false with
+  `HB-USAGE`. Only a debug build of the app sends it, when built with
+  `--dart-define=HOLEBRIDGE_TEST_BOOTSTRAP=<host:port,...>`; a release build never does.
 
 ## Events (engine to Dart)
 

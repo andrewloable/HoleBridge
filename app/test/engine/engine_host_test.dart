@@ -175,6 +175,29 @@ void main() {
     await host.stop();
   });
 
+  test('on a phone or TV, start runs the mobile bundle and writes no native addon', () async {
+    final mobile = Uint8List.fromList([9, 8, 7]);
+    final loaded = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'flutter/assets',
+      (message) async {
+        final key = utf8.decode(
+          message!.buffer.asUint8List(message.offsetInBytes, message.lengthInBytes),
+        );
+        loaded.add(key);
+        return key == mobileEngineAsset ? ByteData.sublistView(mobile) : null;
+      },
+    );
+    final host = EngineHost(mobile: true);
+
+    await host.start();
+
+    expect(File(control.bundlePaths.single).readAsBytesSync(), mobile);
+    expect(loaded, [mobileEngineAsset], reason: 'the addons are linked into the app');
+    expect(_dirOf(control.bundlePaths.single).listSync(), hasLength(1));
+    await host.stop();
+  });
+
   test('a failed start removes its bundle copy, and a retry starts cleanly', () async {
     control.nextStartError = PlatformException(code: 'bare_runtime_missing');
     final host = EngineHost();

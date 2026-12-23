@@ -91,9 +91,11 @@ func hostWith(r hostRunner) Command {
 			}
 		}
 		// host.lock is written only when no other live host holds it, so a second host does not take over the first
-		// one's lock. A lock that names this process is stale (see hostLockedByAnother) and is overwritten below. The
-		// control socket is the real guard: its Serve fails when another one already serves dir.
-		if hostLockedByAnother(dir) {
+		// one's lock. A lock that names this process is stale (see hostLockedByAnother) and is overwritten below,
+		// unless the control socket in dir answers: then a live host serves dir under the same process ID (a second
+		// container on the same volume, both PID 1), and the lock is its own. Serve stays the real guard against a
+		// host that starts between this check and Serve.
+		if hostLockedByAnother(dir) || controlAnswers(dir) {
 			return errors.New("a holebridge host is already running in this config directory")
 		}
 		block, err := keyBlock(cfg.Key, appKey)
@@ -207,6 +209,13 @@ func awaitControl(dir string, served <-chan struct{}) error {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// controlAnswers reports whether a control socket in dir answers a status request, which means a live host serves dir.
+// A stale socket file refuses the connection at once, so this does not wait on a dead host.
+func controlAnswers(dir string) bool {
+	_, err := status.Query(dir, "status")
+	return err == nil
 }
 
 // lanEnabled reports whether the LAN route is on for cfg: lan.enabled, which is true unless host.json says false.

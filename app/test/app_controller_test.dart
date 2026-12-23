@@ -68,6 +68,46 @@ Future<AppController> _started(FakeEngineHost host, HostStore store) async {
 }
 
 void main() {
+  group('the test DHT seam (spec/ipc.md, testnet)', () {
+    test('testBootstrapFor is empty in a release build, whatever was defined', () {
+      expect(testBootstrapFor(release: true, defined: '192.0.2.1:49737'), isEmpty);
+    });
+
+    test('testBootstrapFor splits a debug build\'s define on commas and drops blanks', () {
+      expect(testBootstrapFor(release: false, defined: ''), isEmpty);
+      expect(
+        testBootstrapFor(release: false, defined: ' 192.0.2.1:49737, ,192.0.2.2:49738 '),
+        ['192.0.2.1:49737', '192.0.2.2:49738'],
+      );
+    });
+
+    test('this test build defines no test bootstrap, so a controller sends no testnet request', () async {
+      expect(buildTestBootstrap, isEmpty);
+      final host = _answeringHost();
+      addTearDown(host.close);
+      await _started(host, HostStore(_MemoryBackend()));
+      expect(host.requestsOf<TestnetRequest>(), isEmpty);
+    });
+
+    test('with a test bootstrap, every engine start sends testnet first, before the relay and any connect', () async {
+      final store = HostStore(_MemoryBackend());
+      final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);
+      await store.saveRelayKey(_relayKey);
+      final host = _answeringHost();
+      addTearDown(host.close);
+      final controller = AppController(host, store, testBootstrap: const ['192.0.2.1:49737']);
+      addTearDown(controller.dispose);
+      await controller.start();
+      await controller.connect(added.id);
+      expect(host.requests.map((r) => r.runtimeType), [TestnetRequest, RelayRequest, ConnectRequest]);
+      expect(host.requestsOf<TestnetRequest>().single.bootstrap, ['192.0.2.1:49737']);
+
+      final before = host.requests.length;
+      await controller.restartEngine();
+      expect(host.requests.skip(before).first, isA<TestnetRequest>(), reason: 'a restarted engine gets it again');
+    });
+  });
+
   group('AppController', () {
     test('start() sends a relay request when a relay key is stored', () async {
       final store = HostStore(_MemoryBackend());
@@ -2199,6 +2239,81 @@ void main() {
 
       expect(status.route, 'relay');
       expect(status.nat?.host, '203.0.113.7');
+    });
+  });
+
+  // HoleBridge-hb5.5.8: VpnController sends vpn.start and vpn.stop through the controller, which owns every
+  // engine request (orchestrator decision 2026-10-09).
+  group('AppController VPN requests', () {
+    const services = [
+      VpnService(host: 'Home', service: 'jellyfin', address: '198.18.0.2', port: 18096),
+      VpnService(host: 'Home', service: 'game', address: '198.18.0.3', port: 0),
+    ];
+    const dns = ['192.0.2.53'];
+
+    test('startVpn() sends vpn.start with the services and DNS servers and returns the vpn event', () async {
+      final store = HostStore(_MemoryBackend());
+      final host = FakeEngineHost();
+      addTearDown(host.close);
+      host.onRequest = (request) {
+        if (request is VpnStartRequest) {
+          // The event comes before the reply, so startVpn must already listen when it sends.
+          host.deliver(
+            encode(
+              const VpnEvent(
+                port: 41000,
+                addresses: [
+                  VpnAddress(
+                    host: 'Home',
+                    service: 'jellyfin',
+                    address: '198.18.0.2',
+                    name: 'jellyfin.home.internal',
+                  ),
+                  VpnAddress(host: 'Home', service: 'game', address: '198.18.0.3', name: 'game.home.internal'),
+                ],
+              ),
+            ),
+          );
+        }
+        host.deliver(encode(IpcReply(id: request.id, ok: true)));
+      };
+      final controller = await _started(host, store);
+
+      final event = await controller.startVpn(services: services, dnsUpstream: dns);
+
+      final sent = host.requestsOf<VpnStartRequest>().single;
+      expect([for (final s in sent.services) '${s.host}/${s.service} ${s.address} ${s.port}'], [
+        'Home/jellyfin 198.18.0.2 18096',
+        'Home/game 198.18.0.3 0',
+      ]);
+      expect(sent.dnsUpstream, dns);
+      expect(event.port, 41000);
+      expect([for (final a in event.addresses) a.name], ['jellyfin.home.internal', 'game.home.internal']);
+    });
+
+    test('startVpn() with a refused reply sets lastErrorCode and throws StateError', () async {
+      final store = HostStore(_MemoryBackend());
+      final host = FakeEngineHost();
+      addTearDown(host.close);
+      host.onRequest = (request) {
+        final refused = request is VpnStartRequest;
+        host.deliver(encode(IpcReply(id: request.id, ok: !refused, code: refused ? 'HB-USAGE' : '')));
+      };
+      final controller = await _started(host, store);
+
+      await expectLater(controller.startVpn(services: services, dnsUpstream: dns), throwsStateError);
+      expect(controller.lastErrorCode, 'HB-USAGE');
+    });
+
+    test('stopVpn() sends vpn.stop', () async {
+      final store = HostStore(_MemoryBackend());
+      final host = _answeringHost();
+      addTearDown(host.close);
+      final controller = await _started(host, store);
+
+      await controller.stopVpn();
+
+      expect(host.requestsOf<VpnStopRequest>(), hasLength(1));
     });
   });
 }

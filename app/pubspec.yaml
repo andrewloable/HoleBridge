@@ -35,12 +35,20 @@ dependencies:
   # Exact pin, no caret range; the version pubspec.lock already resolves.
   crypto: 3.0.7
 
+  # The links the app is opened with: key links (/k) and TV handoff links (/h) (lib/src/links/incoming_links.dart).
+  # Exact pin, no caret range.
+  app_links: 7.2.2
+
   # Bare Kit worklet bindings (D34). Exact pin, no caret range.
   flutter_pear_bare: 0.4.9
 
   # Platform secure storage for hosts, application keys and per-host state (docs/security.md rule 4).
   # Exact pin, no caret range.
   flutter_secure_storage: 11.2.0
+
+  # The Material widgets (Flutter 3.50 deprecates package:flutter/material.dart in favour of this package).
+  # Exact pin, no caret range.
+  material_ui: 1.14.0
 
   # The QR code the TV shows for Add from phone (lib/src/ui/handoff_tv_screen.dart). It only draws the
   # code: no camera, no network. Exact pin, no caret range.
@@ -52,6 +60,19 @@ dependencies:
   # Opens the More link of an error (lib/src/ui/error_view.dart) and, in system mode, a service in the system
   # browser (lib/src/app.dart). Exact pin, no caret range.
   url_launcher: 6.3.3
+
+  # The WebView widget and controller of the in-app browser (decisions D40; lib/src/browser/webview_adapter.dart).
+  # Exact pin, no caret range.
+  webview_flutter: 4.14.1
+
+  # The Android implementation of webview_flutter; the adapter reads its types. Exact pin, no caret range.
+  webview_flutter_android: 4.14.1
+
+  # The iOS and macOS implementation of webview_flutter. Exact pin, no caret range.
+  webview_flutter_wkwebview: 3.27.2
+
+  # The platform interface of webview_flutter; the adapter imports its types directly. Exact pin, no caret range.
+  webview_flutter_platform_interface: 2.15.1
 
 dev_dependencies:
   flutter_test:
@@ -79,10 +100,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # The engine bundle and its native addons, copied here by tool/copy_engine_bundle.sh
-  # (git-ignored).
+  # The engine bundles (desktop, and Android and iOS) and the desktop native addons, written here by
+  # tool/copy_engine_bundle.sh (git-ignored).
   assets:
     - assets/engine.bundle
+    - assets/engine_mobile.bundle
     - assets/engine_addons/
     # License texts, collected by tool/collect_app_licenses.sh (git-ignored).
     - assets/licenses/

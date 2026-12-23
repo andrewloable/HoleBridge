@@ -1,6 +1,6 @@
 // Error display: a code, its catalog text and a link to its entry in the docs (docs/decisions.md#d25,
 // docs/errors.md). The caller redacts keys, application keys and addresses from the detail first.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../errors.g.dart';

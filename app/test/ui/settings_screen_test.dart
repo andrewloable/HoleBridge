@@ -4,7 +4,7 @@
 // requests that reach the fake engine.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
@@ -39,6 +39,7 @@ const _storedRelayKey = 'ZXVTSRQPN';
 const _invalidRelayTyped = 'PQR-STV-WXU';
 // The notice a failed VPN mode change shows (lib/src/ui/settings_screen.dart).
 const _vpnFailedNotice = 'VPN mode could not be changed. Try again.';
+const _vpnRefusedNotice = 'VPN mode needs your approval. Turn it on again to approve it.';
 
 /// An in-memory SecureBackend, as the one in test/app_controller_test.dart is.
 class _MemoryBackend implements SecureBackend {
@@ -72,6 +73,23 @@ class _FakeVpnMode implements VpnModeControl {
   Future<void> disable() async {
     enabled = false;
   }
+}
+
+/// VPN mode whose consent is refused: enable returns normally and VPN mode stays off, as VpnController does
+/// when the user declines the system's VPN approval (HoleBridge-hb5.5.8).
+class _RefusedVpnMode implements VpnModeControl {
+  @override
+  bool get enabled => false;
+
+  int enableCalls = 0;
+
+  @override
+  Future<void> enable() async {
+    enableCalls++;
+  }
+
+  @override
+  Future<void> disable() async {}
 }
 
 /// VPN mode whose enable and disable fail with a PlatformException, as the channel does when the consent
@@ -447,6 +465,26 @@ void main() {
         expect(find.text(_vpnFailedNotice), findsOneWidget, reason: 'the notice shows');
         expect(_switchOn(tester, vpnModeSwitchKey), isTrue, reason: 'VPN mode is still on');
         expect(vpn.disableCalls, 1);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    // HoleBridge-hb5.5.8: a refused consent leaves VPN mode off "with a message", which the screen shows.
+    testWidgets('a refused consent leaves VPN mode off and says approval is needed', (tester) async {
+      final h = await _started();
+      final vpn = _RefusedVpnMode();
+
+      try {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        await _pumpSettings(tester, h, vpn: vpn);
+        await _tap(tester, vpnModeSwitchKey);
+
+        expect(tester.takeException(), isNull);
+        expect(vpn.enableCalls, 1);
+        expect(find.text(_vpnRefusedNotice), findsOneWidget, reason: 'the screen says approval is needed');
+        expect(find.text(_vpnFailedNotice), findsNothing, reason: 'a refusal is not a failure');
+        expect(_switchOn(tester, vpnModeSwitchKey), isFalse, reason: 'VPN mode is still off');
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

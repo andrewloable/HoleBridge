@@ -2,6 +2,7 @@
 // root (src/app.dart), which builds the controller, the engine lifecycle and the screens.
 import 'dart:io' as io;
 
+import 'package:app_links/app_links.dart';
 import 'package:flutter/widgets.dart';
 
 import 'src/app.dart';
@@ -12,12 +13,16 @@ import 'src/store/secure_backend.dart';
 import 'src/tv/tv_detect.dart';
 
 void main() {
+  // AppLinks talks to the platform before runApp, which needs the binding.
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(
     HoleBridgeApp(
       host: EngineHost(),
       store: HostStore(SecureStorageBackend()),
       platform: _runningPlatform(),
       detectTv: detectTv,
+      // The first link and every later one (app_links streams both).
+      links: AppLinks().stringLinkStream,
     ),
   );
 }

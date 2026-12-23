@@ -1,15 +1,126 @@
-# Installing the host at boot
+# Installing the host
 
-How to run `holebridge host` as a service that starts at boot: a systemd unit on Linux and a launchd
-LaunchDaemon on macOS. The commands, the config directory and the `host` command are in
-[cli.md](cli.md). The security rules the service follows are in [security.md](security.md).
+How to install the HoleBridge host, give it a first service, pair an app, keep it up to date and run it
+at boot, and what to do when it reports an error. The full command reference and `host.json` are in
+[cli.md](cli.md); the security rules are in [security.md](security.md).
+
+## Install
+
+On the machine with the services, run the install script:
+
+```sh
+curl -fsSL https://holebridge.app/install.sh | sh
+```
+
+It runs on Linux and macOS, on amd64 and arm64. It downloads the release archive for the machine,
+checks its SHA-256 against the release's `SHA256SUMS` before it unpacks anything, and installs the
+single `holebridge` binary: in `/usr/local/bin` if that is writable, else in `~/.local/bin`. It never
+runs `sudo`. Its environment variables (another directory, a pinned version, a mirror) are in
+[cli.md, install script options](cli.md#install-script-options). Check the result:
+
+```sh
+holebridge --version
+```
+
+Or run the host with Docker, on Linux:
+
+```sh
+docker run -d --name holebridge --restart unless-stopped --network host \
+  -v holebridge:/config ghcr.io/andrewloable/holebridge host
+```
+
+Host networking lets the LAN route and the targets on the host's network work as on bare metal, and the
+restart policy brings the host back after a reboot. On Docker Desktop for macOS and Windows, host
+networking does not behave this way: run the installed binary there instead. The `/config` volume holds
+`host.json` and `app.key`, so keep it across upgrades. Keep the command without `-t` or `-it`, so the key
+never reaches `docker logs` ([Keys and the banner](#keys-and-the-banner)). More, including building the
+image yourself, is in [cli.md, install](cli.md#install). For docker compose, beside Jellyfin or on its own,
+see the [compose examples](../packaging/compose/README.md).
+
+On Windows, install the binary from the release archive and run the host as a Windows service
+([cli.md, Windows service](cli.md#windows-service)).
+
+The domain `holebridge.app` and the image path are placeholders until the project registers them
+(decisions Q8).
+
+## The application key
+
+Each deployment has its own application key, a 256-bit secret ([security.md](security.md#the-application-key)).
+The install script creates it in the config directory as `app.key` (mode 0600, in a directory of mode
+0700) when there is none, and leaves an existing one alone. It never prints it. To see it:
+
+```sh
+holebridge app-key
+```
+
+An app needs the application key and the host's 9-character key to find the host. The host's QR code
+and link carry both, which is how an app gets them when you pair it:
+
+```
+https://holebridge.app/k#7KQM4X9TR.<application key>
+```
+
+**The QR code and the link are secrets.** Anyone who has them can reach your services. Share them only
+with people you trust, and do not post them in a chat, an issue or a screenshot. Browsers never send
+the part after `#` to the web server, so holebridge.app never sees it. If the application key leaks,
+`holebridge app-key --rotate` replaces it, and every app has to be paired again.
+
+## First service
+
+Add a service, then start the host:
+
+```sh
+holebridge service add web 127.0.0.1:8080
+holebridge host
+```
+
+A target written as a port alone, such as `8080`, means `127.0.0.1:8080`; an address on the host's
+network works too ([cli.md, targets](cli.md#targets)). Without `--kind`, the host checks whether the
+service speaks HTTPS or HTTP ([service kinds](architecture.md#service-kinds)). A UDP service is never
+detected: add it with `--kind udp`.
+
+In a terminal, `holebridge host` prints its key, a QR code and the link. Scan the QR code with your
+phone, or open the link on it: that opens the app with the key filled in, and the host is added when you
+tap **Add host**. On a TV, use **Add from phone** in the app. If the key block is not shown (stdout is
+not a terminal), run:
+
+```sh
+holebridge key
+```
+
+A running host picks up `holebridge service add` and `holebridge service rm` at once and pushes the new
+list to the connected apps.
+
+To share one port right now with a temporary key instead, run `holebridge share 8080`. Its key dies with
+the process.
+
+## Upgrading
+
+Run the install command again, or pull the new image and start the container again with the same
+command. The install keeps `app.key`, and the Docker volume keeps `host.json` and `app.key`. Check the
+version:
+
+```sh
+holebridge --version
+```
+
+A host that runs as a service needs a restart to use the new binary (see the restart command of each
+service below). If the app reports `HB-VERSION-MISMATCH` after an upgrade, the app and the host speak
+different protocol versions: update the other side.
+
+## Running at boot
+
+On Linux and macOS the host runs as a service that starts at boot: a systemd unit or a launchd
+LaunchDaemon, both in `packaging/`. On Windows it is a Windows service
+([cli.md, Windows service](cli.md#windows-service)).
 
 Both services run the host as a dedicated, unprivileged account with its own config directory. Neither
 one holds a key: the keys live in files in that directory.
 
 The binary goes in `/usr/local/bin/holebridge`. Both units expect it there. The install script
 (`packaging/install.sh`, see [cli.md, install](cli.md#install) and its
-[options](cli.md#install-script-options)) puts it there. To copy the binary by hand instead:
+[options](cli.md#install-script-options)) puts it there when that directory is writable. To copy the
+binary by hand instead:
 
 ```sh
 sudo install -m 0755 holebridge /usr/local/bin/holebridge
@@ -22,7 +133,7 @@ Run every `holebridge` command that writes to the config directory as the servic
 below). A file that root creates there is not readable by the service, and the host then fails to
 start.
 
-## Linux (systemd)
+### Linux (systemd)
 
 The unit is [`packaging/systemd/holebridge.service`](../packaging/systemd/holebridge.service). It runs
 `holebridge host` as the `holebridge` user with `HOLEBRIDGE_CONFIG=/var/lib/holebridge`. systemd creates
@@ -63,7 +174,7 @@ Logs go to the journal: `journalctl -u holebridge`. After an upgrade of the bina
 `sudo systemctl restart holebridge`. To stop it and keep it from starting at boot, run
 `sudo systemctl disable --now holebridge`.
 
-## macOS (launchd)
+### macOS (launchd)
 
 The plist is [`packaging/launchd/holebridge.plist`](../packaging/launchd/holebridge.plist). It is a
 LaunchDaemon with the label `app.holebridge.host`. It runs `holebridge host` as the `_holebridge`
@@ -143,3 +254,21 @@ log a key ([security.md](security.md#rules-for-implementers)).
 
 Treat the QR code, the link and `app.key` as secrets: share them only with people you trust
 ([security.md](security.md#the-key)).
+
+## Troubleshooting
+
+Every error carries a code. Its entry in [errors.md](errors.md) gives the problem, the cause and the
+fix; these are the ones an install meets most:
+
+| Code | What to do |
+|---|---|
+| [`HB-CONFIG-DIR-PERMS`](errors.md#hb-config-dir-perms) | The config directory is not owner-only: `chmod 700` it (the service's directory belongs to the service user). |
+| [`HB-CONFIG-PERMS`](errors.md#hb-config-perms), [`HB-APPKEY-PERMS`](errors.md#hb-appkey-perms) | `host.json` or `app.key` can be read by other users: `chmod 600` the file. |
+| [`HB-CONFIG-INVALID`](errors.md#hb-config-invalid) | Fix the value the message names in `host.json`, or point `--config` or `HOLEBRIDGE_CONFIG` at the right directory. |
+| [`HB-APPKEY-MISSING`](errors.md#hb-appkey-missing) | There is no `app.key`: run `holebridge app-key --new` on the host, then pair the apps again. |
+| [`HB-LAN-PORT-IN-USE`](errors.md#hb-lan-port-in-use) | Another program, or a second host, holds a LAN port. Stop it, or set `lan.port` and `lan.discoveryPort` in `host.json`. |
+| [`HB-NOT-RUNNING`](errors.md#hb-not-running) | `holebridge status` found no running host for this config directory. Start it, or pass the `--config` of the one that runs. |
+| [`HB-TARGET-REFUSED`](errors.md#hb-target-refused), [`HB-TARGET-TIMEOUT`](errors.md#hb-target-timeout) | The service behind a target is down or the target is wrong: start the service, or fix the target with `holebridge service rm` and `holebridge service add`. |
+| [`HB-LOOKUP-TIMEOUT`](errors.md#hb-lookup-timeout) | The app cannot reach the host: check that the host runs and that the app has the right key. The app keeps trying. |
+| [`HB-KEY-INVALID`](errors.md#hb-key-invalid), [`HB-APPKEY-INVALID`](errors.md#hb-appkey-invalid) | A typed or copied key is wrong: scan the QR code again, or copy the key from `holebridge key`. |
+| [`HB-VERSION-MISMATCH`](errors.md#hb-version-mismatch) | Update the app from its store, or run the install script again on the host. |

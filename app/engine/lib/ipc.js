@@ -209,7 +209,8 @@ const REQUESTS = [
       ['dnsUpstream', c.array(c.string)]
     ])
   },
-  { type: 9, name: 'vpn.stop', enc: NONE }
+  { type: 9, name: 'vpn.stop', enc: NONE },
+  { type: 10, name: 'testnet', enc: struct([['bootstrap', c.array(c.string)]]) }
 ]
 
 const EVENTS = [

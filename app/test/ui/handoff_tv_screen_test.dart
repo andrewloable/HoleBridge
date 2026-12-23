@@ -5,12 +5,10 @@
 //
 // The last test proves that no line the screen prints, and no text it shows, carries the handoff link, its
 // secret or a host key, in the way log_secrets_test.dart does for the add-host flows.
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
@@ -21,6 +19,7 @@ import 'package:holebridge/src/ui/handoff_tv_screen.dart';
 
 import '../helpers/fake_engine_client.dart';
 import '../helpers/fake_engine_host.dart';
+import '../helpers/log_capture.dart';
 
 /// An in-memory SecureBackend, as the one in test/app_controller_test.dart is.
 class _MemoryBackend implements SecureBackend {
@@ -193,94 +192,6 @@ List<String> _shownTexts(WidgetTester tester) => [
 /// Whether the page shows the countdown [time], written as m:ss, with or without a leading zero.
 bool _showsCountdown(WidgetTester tester, String time) =>
     _shownTexts(tester).any((text) => text == time || text == '0$time');
-
-// The capture of every channel a line can take (debugPrint, print, FlutterError reports, and dart:io stdout
-// and stderr), as log_secrets_test.dart does it.
-final List<String> _lines = [];
-
-/// The text of the FlutterError sentinel. The capture does not pass it on to the handler set before.
-const _flutterErrorSentinel = 'sentinel: FlutterError';
-
-/// A stdout or stderr that keeps each text written to it in [_sink]. The flow writes only these members.
-class _CapturingStdout implements Stdout {
-  _CapturingStdout(this._sink);
-
-  final List<String> _sink;
-
-  @override
-  void write(Object? object) => _sink.add('$object');
-
-  @override
-  void writeln([Object? object = '']) => _sink.add('$object');
-
-  @override
-  void writeAll(Iterable<dynamic> objects, [String separator = '']) =>
-      _sink.add(objects.join(separator));
-
-  @override
-  void writeCharCode(int charCode) => _sink.add(String.fromCharCode(charCode));
-
-  @override
-  void add(List<int> data) => _sink.add(utf8.decode(data, allowMalformed: true));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// Runs [flow] with every channel a line can take routed into [_lines]. Each hook is restored before this
-/// returns, because flutter_test fails a test that leaves one changed.
-Future<void> _capturing(Future<void> Function() flow) async {
-  _lines.clear();
-  final debugPrintBefore = debugPrint;
-  final onErrorBefore = FlutterError.onError;
-  debugPrint = (String? message, {int? wrapWidth}) {
-    if (message != null) _lines.add(message);
-  };
-  FlutterError.onError = (details) {
-    _lines.add(details.toString());
-    _lines.add(details.exceptionAsString());
-    // Any other report also goes to the handler set before, so a framework error still fails the test.
-    if (details.exception != _flutterErrorSentinel) onErrorBefore?.call(details);
-  };
-  try {
-    await IOOverrides.runZoned(
-      () => runZoned(
-        flow,
-        zoneSpecification: ZoneSpecification(print: (self, parent, zone, line) => _lines.add(line)),
-      ),
-      stdout: () => _CapturingStdout(_lines),
-      stderr: () => _CapturingStdout(_lines),
-    );
-  } finally {
-    debugPrint = debugPrintBefore;
-    FlutterError.onError = onErrorBefore;
-  }
-}
-
-/// Proves the capture sees every channel, so that an empty capture means that nothing was printed.
-void _expectCaptureWorks() {
-  debugPrint('sentinel: debugPrint');
-  // The app never calls print; the sentinel uses it only to prove the zone capture sees it.
-  // ignore: avoid_print
-  print('sentinel: print');
-  FlutterError.reportError(FlutterErrorDetails(exception: _flutterErrorSentinel));
-  stdout.writeln('sentinel: stdout');
-  stderr.writeln('sentinel: stderr');
-  for (final sentinel in [
-    'sentinel: debugPrint',
-    'sentinel: print',
-    _flutterErrorSentinel,
-    'sentinel: stdout',
-    'sentinel: stderr',
-  ]) {
-    expect(
-      _lines.any((line) => line.contains(sentinel)),
-      isTrue,
-      reason: 'the capture sees "$sentinel"',
-    );
-  }
-  _lines.clear();
-}
 
 void main() {
   group('the TV handoff screen', () {
@@ -474,8 +385,8 @@ void main() {
         // may replace it with the host screen.
         final shownWhileOpen = <String>[];
 
-        await _capturing(() async {
-          _expectCaptureWorks();
+        await capturing(() async {
+          expectCaptureWorks();
           await tester.pumpWidget(_app(f.screen()));
           await _settle(tester);
           await _deliver(tester, f.client, HandoffCodeEvent(link: _link));
@@ -501,14 +412,14 @@ void main() {
         // The flow ran to the end, so the check covers the add as well as the code.
         expect(find.byKey(_hostScreenKey), findsOneWidget);
         expect(f.shownLinks, isNotEmpty, reason: 'the flow drew codes, so the check covers them');
-        _expectNoSecretIn(_lines, where: 'the handoff flow, printed');
+        _expectNoSecretIn(capturedLines, where: 'the handoff flow, printed');
         expect(shownWhileOpen, contains('Scan with the HoleBridge app on your phone'));
         _expectNoSecretIn(
           shownWhileOpen,
           where: 'the handoff flow, shown text while the code was up',
         );
         _expectNoSecretIn(_shownTexts(tester), where: 'the handoff flow, shown text at the end');
-        _lines.clear();
+        capturedLines.clear();
       },
     );
 

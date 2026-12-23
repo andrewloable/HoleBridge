@@ -188,7 +188,13 @@ const REQUESTS = [
       { services: [], dnsUpstream: [] }
     ]
   },
-  { type: 9, name: 'vpn.stop', enc: NONE, examples: [{}] }
+  { type: 9, name: 'vpn.stop', enc: NONE, examples: [{}] },
+  {
+    type: 10,
+    name: 'testnet',
+    enc: struct([['bootstrap', c.array(c.string)]]),
+    examples: [{ bootstrap: ['192.0.2.1:49737', '192.0.2.2:49738'] }, { bootstrap: [] }]
+  }
 ]
 
 const EVENTS = [

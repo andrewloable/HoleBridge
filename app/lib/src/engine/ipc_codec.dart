@@ -329,6 +329,22 @@ class VpnStopRequest extends IpcRequest {
   IpcRequest withId(int id) => VpnStopRequest(id: id);
 }
 
+/// testnet (type 10): the bootstrap nodes of a local test DHT, as host:port. Debug builds only (spec/ipc.md).
+class TestnetRequest extends IpcRequest {
+  const TestnetRequest({this.id = 0, required this.bootstrap});
+
+  @override
+  final int id;
+
+  @override
+  int get type => 10;
+
+  final List<String> bootstrap;
+
+  @override
+  IpcRequest withId(int id) => TestnetRequest(id: id, bootstrap: bootstrap);
+}
+
 // Events (engine to Dart).
 
 /// route (type 100).
@@ -535,6 +551,8 @@ Uint8List encode(IpcMessage m) {
         ..string(r.name)
         ..string(r.key)
         ..fixed32(r.appKey);
+    case TestnetRequest r:
+      w.array(r.bootstrap, w.string);
     case VpnStartRequest r:
       w
         ..array(r.services, w.vpnService)
@@ -647,6 +665,7 @@ IpcMessage _body(_Reader r, int type, int id) => switch (type) {
     dnsUpstream: r.array(r.string),
   ),
   9 => VpnStopRequest(id: id),
+  10 => TestnetRequest(id: id, bootstrap: r.array(r.string)),
   100 => RouteEvent(host: r.string(), route: r.string()),
   101 => SessionEvent(host: r.string(), up: r.bool_()),
   102 => StatusEvent(

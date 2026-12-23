@@ -130,6 +130,8 @@ IpcMessage _fromVector(Map<String, dynamic> v) {
       );
     case 9:
       return VpnStopRequest(id: id);
+    case 10:
+      return TestnetRequest(id: id, bootstrap: _strings(value['bootstrap']));
     case 100:
       return RouteEvent(host: value['host'] as String, route: value['route'] as String);
     case 101:
@@ -238,6 +240,8 @@ Map<String, dynamic> _valueOf(IpcMessage m) {
       return {};
     case HandoffSendRequest r:
       return {'link': r.link, 'name': r.name, 'key': r.key, 'appKey': _hex(r.appKey)};
+    case TestnetRequest r:
+      return {'bootstrap': r.bootstrap};
     case VpnStartRequest r:
       return {
         'services': [for (final s in r.services) _vpnServiceJson(s)],

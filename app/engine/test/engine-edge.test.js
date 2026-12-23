@@ -625,3 +625,61 @@ test('checkDiscoveryPort refuses -1, 1.5, 70000 and NaN with HB-USAGE, and accep
     t.is(refusedWith(value), null, `${value} is accepted`)
   }
 }))
+
+// startPublicRig is startRig for an engine made without a testnet bootstrap, as the app makes it: only a testnet
+// request points it at a test DHT.
+function startPublicRig() {
+  const out = []
+  const engine = createEngine({ send: (frame) => out.push(ipc.decode(frame)) })
+  let nextId = 1
+  return {
+    async request(name, body) {
+      const id = nextId++
+      await within(engine.receive(ipc.encode({ name, id, body })), `the ${name} request`, REQUEST_SETTLE)
+      return (await poll(() => out.find((m) => m.name === 'reply' && m.id === id), `the reply to ${name}`)).body
+    },
+    close: () => engine.close()
+  }
+}
+
+test('a testnet request before any connect points the engine at that DHT, and the host is reached on it', catchThrows(async (t) => {
+  await withHost(async ({ testnet }) => {
+    const rig = startPublicRig()
+    try {
+      const nodes = testnet.bootstrap.map(({ host, port }) => `${host}:${port}`)
+      const set = await rig.request('testnet', { bootstrap: nodes })
+      t.ok(set.ok, 'testnet replies ok')
+      const reply = await rig.request('connect', connectBody())
+      t.ok(reply.ok, 'the connect reaches the host on the testnet')
+      t.is(reply.route, 'direct', 'over the DHT')
+      const again = await rig.request('testnet', { bootstrap: nodes })
+      t.is(again.code, 'HB-USAGE', 'a testnet request after the DHT is made replies HB-USAGE')
+    } finally {
+      await quiet(() => rig.close())
+    }
+  })
+}))
+
+test('a testnet request with no node, too many nodes or a node that is not IPv4 host:port replies HB-USAGE', catchThrows(async (t) => {
+  const rig = startPublicRig()
+  try {
+    const bad = [
+      { label: 'no node', bootstrap: [] },
+      { label: '17 nodes', bootstrap: Array.from({ length: 17 }, (_, i) => `192.0.2.1:${i + 1}`) },
+      { label: 'a host name', bootstrap: ['localhost:49737'] },
+      { label: 'no port', bootstrap: ['192.0.2.1'] },
+      { label: 'port 0', bootstrap: ['192.0.2.1:0'] },
+      { label: 'port 65536', bootstrap: ['192.0.2.1:65536'] },
+      { label: 'an octet of 256', bootstrap: ['192.0.2.256:49737'] },
+      { label: 'IPv6', bootstrap: ['[::1]:49737'] },
+      { label: 'a good node then a bad one', bootstrap: ['192.0.2.1:49737', 'x'] }
+    ]
+    for (const { label, bootstrap } of bad) {
+      const reply = await rig.request('testnet', { bootstrap })
+      t.is(reply.code, 'HB-USAGE', `${label}: HB-USAGE`)
+    }
+    t.ok((await rig.request('testnet', { bootstrap: ['192.0.2.1:49737'] })).ok, 'a good list is still taken afterwards')
+  } finally {
+    await quiet(() => rig.close())
+  }
+}))

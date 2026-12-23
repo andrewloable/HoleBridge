@@ -4,7 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../app_controller.dart';
@@ -26,6 +26,7 @@ Key _shareSwitch(String hostId) => Key('share-$hostId');
 
 const _engineNotice = 'The app engine did not answer. Try again.';
 const _vpnFailedNotice = 'VPN mode could not be changed. Try again.';
+const _vpnRefusedNotice = 'VPN mode needs your approval. Turn it on again to approve it.';
 const _relayInvalid = 'Not a valid key. A key is 9 symbols from 0 to 9 and A to Z, except U.';
 
 /// Whether [error] is an engine failure: the engine is not running (StateError), did not answer in time
@@ -228,9 +229,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  /// Turns VPN mode on or off. A refused consent leaves it off, as VpnModeControl.enable reports it. A
-  /// PlatformException from the channel, or an engine failure, shows a notice and leaves the switch as it
-  /// was. Any other error is a bug and propagates.
+  /// Turns VPN mode on or off. A refused consent leaves it off, as VpnModeControl.enable reports it, and
+  /// shows a notice that approval is needed. A PlatformException from the channel, or an engine failure,
+  /// shows a notice and leaves the switch as it was. Any other error is a bug and propagates.
   Future<void> _changeVpn(bool on) async {
     if (_vpnBusy) return;
     setState(() {
@@ -241,6 +242,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       if (on) {
         await widget.vpn.enable();
+        // enable() returns with VPN mode still off when the user refused the system's approval.
+        if (!widget.vpn.enabled) notice = _vpnRefusedNotice;
       } else {
         await widget.vpn.disable();
       }

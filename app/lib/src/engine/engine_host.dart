@@ -5,8 +5,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_pear_bare/flutter_pear_bare.dart';
 
-/// The asset key of the engine bundle, written by tool/copy_engine_bundle.sh.
+/// The asset key of the desktop engine bundle, written by tool/copy_engine_bundle.sh.
 const engineAsset = 'assets/engine.bundle';
+
+/// The asset key of the engine bundle for Android and iOS, written by tool/copy_engine_bundle.sh. Its
+/// native addons are libraries linked into the app, so it needs no addon files beside it.
+const mobileEngineAsset = 'assets/engine_mobile.bundle';
 
 /// The asset key that lists the bundle's native addons, one path per line, each relative to the
 /// bundle. The addon files are in [addonsDir] under their base names. Written by
@@ -24,6 +28,10 @@ final _copyName = RegExp(r'^holebridge-engine-([1-9]\d{0,8})-');
 /// The frames are HoleBridge's own IPC, decoded by the layer above. This class only starts, stops
 /// and pauses the worklet. It uses flutter_pear_bare's BareWorklet, not flutter_pear's Pear class.
 class EngineHost {
+  /// [mobile] says whether to run [mobileEngineAsset]; it defaults to the platform the app runs on.
+  EngineHost({bool? mobile}) : _mobile = mobile ?? (Platform.isAndroid || Platform.isIOS);
+
+  final bool _mobile;
   BareWorklet? _worklet;
   Directory? _dir;
 
@@ -52,7 +60,7 @@ class EngineHost {
 
     // The worklet that used the previous copy is stopped, so nothing reads that copy any more.
     await _removeBundle();
-    final data = await rootBundle.load(engineAsset);
+    final data = await rootBundle.load(_mobile ? mobileEngineAsset : engineAsset);
     final dir = await Directory.systemTemp.createTemp('holebridge-engine-$pid-');
     _dir = dir;
     final BareWorklet worklet;
@@ -62,7 +70,7 @@ class EngineHost {
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
         flush: true,
       );
-      await _writeAddons(dir);
+      if (!_mobile) await _writeAddons(dir);
       worklet = await BareWorklet.start(bundlePath: file.path);
     } catch (_) {
       await _removeBundle();

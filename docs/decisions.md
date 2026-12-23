@@ -552,15 +552,18 @@ behind the browser screen and its per-service storage on each platform, which D1
 result. The device spike (WebView per platform) stays open as validation, and its result can change the
 constants below, not the choice of plugin.
 - **Android, iOS and macOS use webview_flutter.** Exact pins (D12): webview_flutter 4.14.1,
-  webview_flutter_android 4.14.1, webview_flutter_wkwebview 3.26.1 and
-  webview_flutter_platform_interface 2.15.1, all BSD-3-Clause. webview_flutter_wkwebview moves to 3.26.2
-  on or after 2026-10-13, when that release is 14 days old. It fixes a crash when an authentication
-  challenge reply cannot be resolved, which is the trust-on-first-use path.
+  webview_flutter_android 4.14.1, webview_flutter_wkwebview 3.27.2 and
+  webview_flutter_platform_interface 2.15.1, all BSD-3-Clause. webview_flutter_wkwebview was first pinned
+  at 3.26.1 and moved to 3.27.2 (released 2026-10-20) once it was 14 days old; it carries the 3.26.2 fix
+  for a crash when an authentication challenge reply cannot be resolved, which is the trust-on-first-use
+  path.
 - **Android: a small Kotlin shim in the app, with no fork.** It calls androidx.webkit's
   `WebViewCompat.setProfile`, so each service has its own cookies and storage, and only where the
   system WebView reports multi-profile support; elsewhere the browser uses the shared store with the
   login warning (D18). It also dispatches the tap that the TV cursor (D24) needs, which the plugin has
-  no call for. androidx.webkit 1.15.0 becomes an explicit dependency of the app.
+  no call for. androidx.webkit 1.15.0 becomes an explicit dependency of the app. The profile is set on
+  the first load, before anything else; an Android 15 emulator with WebView 149 accepts it after the
+  plugin's controller has set up the WebView, and refuses it once the WebView has loaded a page.
 - **iOS and macOS: a shared store first, separate storage next.** The in-app browser ships on both with
   one shared store and the login warning (D18's fallback). On iOS that already keeps the tunnel alive,
   where the system browser would take the app to the background and suspend it. Separate storage then

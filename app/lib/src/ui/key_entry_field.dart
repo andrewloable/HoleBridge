@@ -1,5 +1,5 @@
 // The typed key of the add-host flow (docs/cli.md#the-app, Adding a host).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// The field where the 9 symbols of a host's key are typed: three groups of three, with forgiving

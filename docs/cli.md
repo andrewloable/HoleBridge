@@ -192,7 +192,8 @@ deployment's application key (`https://holebridge.app/k#7KQM4X9TR.<application k
 never send that part to the web server, so holebridge.app never sees either. Share the QR code and
 the link only with people you trust. Opening the link:
 
-- opens the app with the key filled in, if the app is installed;
+- opens the app with the key filled in, if the app is installed; the host is added when you tap
+  **Add host**, so a page that opens the link cannot add a host on its own;
 - otherwise opens a static page that sends you to the right app store and says "after installing,
   scan or open this link again". The stores never pass a link into a freshly installed app, so the
   app's first screen opens on **Scan QR** and **Paste link** (on a TV, **Add from phone**).
@@ -325,13 +326,13 @@ Living room server                                   ● LAN
 - **Route badge:** LAN, Direct or Relay. "Looking for host..." while a lookup runs; "Can't reach
   host" (with its error code) only when a lookup has given up: at once when it fails at once, or
   after at most 60 s when no host answers. The app retries on its own.
-- **Open** loads the service at its address with the matching scheme (`https://` or `http://`). Until the
-  app has a WebView, Open opens the service in the system browser on every platform except a TV. A TV
-  shows the service's address instead ("Address of this service:") and starts no browser, since a TV
-  often has none. The system browser comes with a warning that logins can collide between services.
-  Once a WebView is wired in, Open loads the service in the
-  in-app browser ([in-app browser](architecture.md#the-in-app-browser)), and Linux desktop, which has
-  no WebView, keeps the system browser. On a TV the in-app browser has a D-pad cursor.
+- **Open** loads the service at its address with the matching scheme (`https://` or `http://`), in the
+  in-app browser ([in-app browser](architecture.md#the-in-app-browser)) on Android, iOS and macOS. On
+  Android each service gets its own cookies and storage where the system WebView supports it; otherwise,
+  and on iOS and macOS for now, the services share one store and the browser warns that logins can
+  collide between services. Windows and Linux desktop open the system browser, with the same warning.
+  A TV with no usable WebView shows the service's address instead ("Address of this service:") and
+  starts no browser. On a TV the in-app browser has a D-pad cursor.
 - **Use the native app**, on every web service, copies the address for the service's own app,
   e.g. Jellyfin's TV app.
 - **Copy address** is for non-web services: point an SSH client, database tool or game at it.

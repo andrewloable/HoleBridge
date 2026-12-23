@@ -1,0 +1,32 @@
+# Jellyfin and a HoleBridge host beside it (packaging/compose/README.md). After the first start, add the
+# service once:
+#   docker compose exec holebridge holebridge service add jellyfin 127.0.0.1:8096
+services:
+  jellyfin:
+    image: jellyfin/jellyfin
+    restart: unless-stopped
+    ports:
+      # Published on 127.0.0.1 only: HoleBridge reaches it there, and nothing else on the network does.
+      # Use "8096:8096" instead to reach Jellyfin on the LAN without HoleBridge too.
+      - "127.0.0.1:8096:8096"
+    volumes:
+      - jellyfin-config:/config
+      - jellyfin-cache:/cache
+      # Your media, read-only. Change the left side to your media folder.
+      - ./media:/media:ro
+
+  holebridge:
+    image: ghcr.io/andrewloable/holebridge
+    command: host
+    restart: unless-stopped
+    # Host networking, so the LAN route works and 127.0.0.1:8096 is Jellyfin's published port (Linux only).
+    network_mode: host
+    volumes:
+      # host.json and app.key. Keep this volume across upgrades.
+      - holebridge:/config
+    # No tty: the banner prints the key block only to a terminal, and a tty would put it in the logs.
+
+volumes:
+  jellyfin-config:
+  jellyfin-cache:
+  holebridge:

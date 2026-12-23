@@ -1,7 +1,7 @@
 // The add-host flow (docs/cli.md#the-app, docs/cli.md#hosting, docs/architecture.md#adding-a-host-to-a-tv-handoff).
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
@@ -25,8 +25,9 @@ typedef ScannerBuilder = Widget Function(BuildContext context, void Function(Str
 ///
 /// [scannerBuilder] is the camera view. Null when the device has no camera, which hides Scan QR. [isTv]
 /// hides Scan QR and shows Add from phone; the app detects a TV, and tests pass it. [onAddFromPhone]
-/// runs when Add from phone is pressed. [initialLink] is the link the app was opened with (/k), shown
-/// pre-filled. It is not used yet: HoleBridge-hb5.10.8 wires it.
+/// runs when Add from phone is pressed. [initialLink] is the key link the app was opened with (/k). The
+/// screen then asks "Add the host from this link?" and adds it, as Paste link does, only when Add host on
+/// that card is tapped: any web page or message can open a link. The key is not shown.
 ///
 /// [onOpenSettings] runs when the Settings button in the app bar is pressed. Null hides the button.
 class AddHostScreen extends StatefulWidget {
@@ -139,6 +140,17 @@ class _AddHostScreenState extends State<AddHostScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Adds the host of [AddHostScreen.initialLink], after the user tapped Add host on its card.
+  Future<void> _addFromLink() => _run(() async {
+    final read = _keyLinkIn(widget.initialLink ?? '');
+    final link = read.link;
+    if (link == null) {
+      _showError(read.code);
+      return;
+    }
+    await _addKey(link);
+  });
 
   Future<void> _pasteLink() => _run(() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
@@ -275,6 +287,27 @@ class _AddHostScreenState extends State<AddHostScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.initialLink != null) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Add the host from this link?'),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const Key('add-from-link'),
+                      autofocus: true,
+                      onPressed: _busy ? null : _addFromLink,
+                      child: const Text('Add host'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           const Text(
             'Add a host by scanning its code, opening its link, or typing its 9-symbol key.',
           ),
@@ -287,9 +320,10 @@ class _AddHostScreenState extends State<AddHostScreen> {
                 FilledButton(onPressed: _busy ? null : _startScan, child: const Text('Scan QR')),
               OutlinedButton(onPressed: _busy ? null : _pasteLink, child: const Text('Paste link')),
               if (widget.isTv)
-                // The first focus of a TV lands here: it is the screen's primary action.
+                // The first focus of a TV lands here: it is the screen's primary action, unless a link card
+                // is shown above.
                 FilledButton(
-                  autofocus: true,
+                  autofocus: widget.initialLink == null,
                   onPressed: _busy ? null : widget.onAddFromPhone,
                   child: const Text('Add from phone'),
                 ),

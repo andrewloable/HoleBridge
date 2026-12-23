@@ -76,10 +76,14 @@ class HostStatus {
 /// them. A reply with ok false is a result, not a failure: it sets the host's last error code, or
 /// the controller's [lastErrorCode] when no host is involved.
 class AppController extends ChangeNotifier {
-  AppController(this._host, this._store);
+  /// [testBootstrap] is the bootstrap of a local test DHT that each engine start gets in a testnet request
+  /// (spec/ipc.md, testnet); empty sends none. It defaults to the build's, which only a debug build has.
+  AppController(this._host, this._store, {List<String>? testBootstrap})
+    : _testBootstrap = testBootstrap ?? buildTestBootstrap;
 
   final EngineHost _host;
   final HostStore _store;
+  final List<String> _testBootstrap;
 
   EngineClient? _client;
   StreamSubscription<IpcEvent>? _eventSubscription;
@@ -201,6 +205,10 @@ class AppController extends ChangeNotifier {
     if (_disposed) return;
     _cancelCrashes();
     _crashSubscription = _host.crashes.listen(_onCrash);
+    // The testnet frame goes out now, before any request that makes the engine's DHT.
+    if (_testBootstrap.isNotEmpty) {
+      unawaited(_send(TestnetRequest(bootstrap: _testBootstrap)).then((_) {}, onError: (_) {}));
+    }
   }
 
   void _cancelCrashes() {
@@ -339,6 +347,35 @@ class AppController extends ChangeNotifier {
     _relaySent = false;
     final reply = await _ensureRelay();
     return reply != null && !reply.ok ? reply.code : null;
+  }
+
+  /// Sends vpn.start with [services] and [dnsUpstream] (spec/ipc.md, vpn.start) and returns the vpn event
+  /// that follows it. It listens for that event before it sends, so an event that arrives before the reply
+  /// is not lost. A reply with ok false sets [lastErrorCode] to its code and throws StateError. Engine
+  /// failures are not caught here, as in connect.
+  Future<VpnEvent> startVpn({required List<VpnService> services, required List<String> dnsUpstream}) async {
+    final client = _client;
+    if (client == null) throw StateError('start() has not run');
+    final answer = Completer<VpnEvent>();
+    final listener = client.events.listen((event) {
+      if (event is VpnEvent && !answer.isCompleted) answer.complete(event);
+    });
+    try {
+      final reply = await _send(VpnStartRequest(services: services, dnsUpstream: dnsUpstream));
+      if (!reply.ok) {
+        _lastErrorCode = reply.code;
+        notifyListeners();
+        throw StateError('vpn.start was refused: ${reply.code}');
+      }
+      return await answer.future.timeout(_requestTimeout);
+    } finally {
+      await listener.cancel();
+    }
+  }
+
+  /// Sends vpn.stop (spec/ipc.md). Engine failures are not caught here, as in connect.
+  Future<void> stopVpn() async {
+    await _send(const VpnStopRequest());
   }
 
   /// Turns Share with my network on or off for the host [hostId] (docs/cli.md#the-app). The setting is
@@ -778,3 +815,15 @@ const _allInterfaces = '0.0.0.0';
 
 /// The code of a connect whose search found no host in 60 s.
 const _lookupTimeout = 'HB-LOOKUP-TIMEOUT';
+
+/// The bootstrap nodes of a local test DHT for the app's end-to-end tests, from
+/// --dart-define=HOLEBRIDGE_TEST_BOOTSTRAP=<host:port,...> (spec/ipc.md, testnet). Always empty in a release build.
+List<String> testBootstrapFor({required bool release, required String defined}) => release
+    ? const []
+    : [for (final node in defined.split(',')) if (node.trim().isNotEmpty) node.trim()];
+
+/// This build's test bootstrap (see testBootstrapFor).
+final List<String> buildTestBootstrap = testBootstrapFor(
+  release: kReleaseMode,
+  defined: const String.fromEnvironment('HOLEBRIDGE_TEST_BOOTSTRAP'),
+);

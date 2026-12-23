@@ -28,6 +28,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Instrumented tests under app/src/androidTest (connectedDebugAndroidTest).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // The ABIs come from Flutter's Gradle plugin (arm64-v8a, armeabi-v7a, x86_64). Do not set
         // abiFilters here: it conflicts with flutter build apk --split-per-abi.
@@ -69,4 +71,13 @@ flutter {
 dependencies {
     // JVM unit tests under app/src/test (testDebugUnitTest). Pinned exactly.
     testImplementation("junit:junit:4.13.2")
+    // The WebView shim (webview/AndroidWebViewOps.kt): profiles and WebViewCompat. The plugin's own copy is not on
+    // the app's compile classpath. Same version as webview_flutter_android 4.14.1 uses (THIRD_PARTY_NOTICES.md).
+    implementation("androidx.webkit:webkit:1.15.0")
+    // Instrumented tests only; not in the release APK. Pinned exactly, at the versions Flutter's integration_test
+    // already puts on the debug runtime classpath (runner 1.3.0): AGP keeps the test classpath consistent with it.
+    // androidx.test:core (ActivityScenario) is left out: its 1.3.0 manifest fails the Android 12 exported check, and
+    // a newer one conflicts with that classpath. The test uses runner's AndroidJUnit4 and rules' ActivityTestRule.
+    androidTestImplementation("androidx.test:runner:1.3.0")
+    androidTestImplementation("androidx.test:rules:1.2.0")
 }

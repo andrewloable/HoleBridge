@@ -783,6 +783,52 @@ func TestHostStartsOverALockThatNamesItself(t *testing.T) {
 	}
 }
 
+// Case 3c: a second container on the same volume is also PID 1, so its own PID matches the live host's host.lock. The
+// control socket that already answers in dir refuses it before it writes or removes host.lock or starts its runner;
+// otherwise its deferred cleanup would delete the live host's lock.
+func TestHostRefusesWhenAControlSocketAnswers(t *testing.T) {
+	dir := shortDir(t)
+	writeHostJSON(t, dir, keyHostJSON)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+	lock := filepath.Join(dir, "host.lock")
+	if err := os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serveControl(t, dir, &reloadCounter{})
+	ctx, cancel := context.WithCancel(context.Background())
+	prev := hostContext
+	hostContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	t.Cleanup(func() {
+		cancel()
+		hostContext = prev
+	})
+
+	fake := &fakeHostRunner{lan: "192.0.2.10"}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := callCommand(hostWith(fake), dir)
+		done <- err
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(15 * time.Second):
+		cancel()
+		err = <-done
+		t.Errorf("the host did not refuse within 15 seconds (returned %v after a stop)", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Errorf("err = %v, want the already running error", err)
+	}
+	if n := len(fake.requests()); n != 0 {
+		t.Errorf("the runner was started %d times, want 0", n)
+	}
+	if b, rerr := os.ReadFile(lock); rerr != nil || string(b) != strconv.Itoa(os.Getpid())+"\n" {
+		t.Errorf("host.lock = %q (error %v), want the live host's lock left as it was", b, rerr)
+	}
+}
+
 // Case 4: with lan.enabled false the LAN line says off, and the runner is asked to start no LAN responder or listener.
 func TestHostWithLANDisabledSaysOffAndStartsNoLAN(t *testing.T) {
 	interruptedHost(t)

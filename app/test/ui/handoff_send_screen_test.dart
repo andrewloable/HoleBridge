@@ -7,10 +7,9 @@
 // the handoff secret.
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:holebridge/src/errors.g.dart';
@@ -20,6 +19,7 @@ import 'package:holebridge/src/store/secure_backend.dart';
 import 'package:holebridge/src/ui/handoff_send_screen.dart';
 
 import '../helpers/fake_engine_client.dart';
+import '../helpers/log_capture.dart';
 
 /// An in-memory SecureBackend, as the one in test/ui/add_host_screen_test.dart is.
 class _MemoryBackend implements SecureBackend {
@@ -140,100 +140,10 @@ void _expectNoSecretShown(WidgetTester tester) {
   }
 }
 
-/// What the capture wrote while a flow ran: debugPrint, print, FlutterError reports, stdout and stderr.
-final List<String> _lines = [];
-
-/// The text of the FlutterError sentinel. The capture does not pass it on to the handler that was set before.
-const _flutterErrorSentinel = 'sentinel: FlutterError';
-
-/// A stdout or stderr that keeps each text written to it in [_sink] instead of the console. The flows write
-/// only these members. Every other member goes to noSuchMethod, which returns null.
-class _CapturingStdout implements Stdout {
-  _CapturingStdout(this._sink);
-
-  final List<String> _sink;
-
-  @override
-  void write(Object? object) => _sink.add('$object');
-
-  @override
-  void writeln([Object? object = '']) => _sink.add('$object');
-
-  @override
-  void writeAll(Iterable<dynamic> objects, [String separator = '']) =>
-      _sink.add(objects.join(separator));
-
-  @override
-  void writeCharCode(int charCode) => _sink.add(String.fromCharCode(charCode));
-
-  @override
-  void add(List<int> data) => _sink.add(utf8.decode(data, allowMalformed: true));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// Runs [flow] with every channel a line can take routed into [_lines]: debugPrint, print (a zone spec),
-/// FlutterError reports (FlutterError.onError), and dart:io stdout and stderr (IOOverrides). Each hook is
-/// restored before this returns, because flutter_test fails a test that leaves one changed.
-Future<void> _capturing(Future<void> Function() flow) async {
-  _lines.clear();
-  final debugPrintBefore = debugPrint;
-  final onErrorBefore = FlutterError.onError;
-  debugPrint = (String? message, {int? wrapWidth}) {
-    if (message != null) _lines.add(message);
-  };
-  FlutterError.onError = (details) {
-    _lines.add(details.toString());
-    _lines.add(details.exceptionAsString());
-    // Any other report also goes to the handler that was set before, so the test still fails on a framework
-    // error. The sentinel goes to the capture only.
-    if (details.exception != _flutterErrorSentinel) onErrorBefore?.call(details);
-  };
-  try {
-    await IOOverrides.runZoned(
-      () => runZoned(
-        flow,
-        zoneSpecification: ZoneSpecification(print: (self, parent, zone, line) => _lines.add(line)),
-      ),
-      stdout: () => _CapturingStdout(_lines),
-      stderr: () => _CapturingStdout(_lines),
-    );
-  } finally {
-    debugPrint = debugPrintBefore;
-    FlutterError.onError = onErrorBefore;
-  }
-}
-
-/// Proves the capture sees every channel, so that an empty capture means that no line was printed.
-void _expectCaptureWorks() {
-  debugPrint('sentinel: debugPrint');
-  // The app never calls print; the sentinel uses it only to prove the zone capture sees it.
-  // ignore: avoid_print
-  print('sentinel: print');
-  FlutterError.reportError(FlutterErrorDetails(exception: _flutterErrorSentinel));
-  stdout.writeln('sentinel: stdout');
-  stderr.writeln('sentinel: stderr');
-  for (final sentinel in [
-    'sentinel: debugPrint',
-    'sentinel: print',
-    _flutterErrorSentinel,
-    'sentinel: stdout',
-    'sentinel: stderr',
-  ]) {
-    expect(
-      _lines.any((line) => line.contains(sentinel)),
-      isTrue,
-      reason: 'the capture sees "$sentinel"',
-    );
-  }
-  _lines.clear();
-}
-
 /// Fails for each captured line that holds a secret. The reason names what the line holds, never the line.
 void _expectNoSecretPrinted(String where) {
-  for (var i = 0; i < _lines.length; i++) {
-    final lower = _lines[i].toLowerCase();
+  for (var i = 0; i < capturedLines.length; i++) {
+    final lower = capturedLines[i].toLowerCase();
     final found = [
       for (final entry in _secrets.entries)
         if (lower.contains(entry.value.toLowerCase())) entry.key,
@@ -241,7 +151,7 @@ void _expectNoSecretPrinted(String where) {
     expect(
       found,
       isEmpty,
-      reason: '$where: printed line ${i + 1} of ${_lines.length} holds ${found.join(', ')}',
+      reason: '$where: printed line ${i + 1} of ${capturedLines.length} holds ${found.join(', ')}',
     );
   }
 }
@@ -453,8 +363,8 @@ void main() {
     };
     final store = await _storeWithTwoHosts();
 
-    await _capturing(() async {
-      _expectCaptureWorks();
+    await capturing(() async {
+      expectCaptureWorks();
       for (final reply in replies.entries) {
         final client = FakeEngineClient();
         client.onRequest = reply.value;

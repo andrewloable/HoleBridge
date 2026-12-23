@@ -1,5 +1,5 @@
 // The app's first screen (docs/cli.md#the-app, Adding a host).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../store/host_store.dart';

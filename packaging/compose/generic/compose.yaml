@@ -1,0 +1,19 @@
+# HoleBridge host on its own (packaging/compose/README.md). Add services with
+#   docker compose exec holebridge holebridge service add <name> <target>
+# A target is an address the host can reach: 127.0.0.1:<port> for a service published on this machine, or
+# an address on the host's network.
+services:
+  holebridge:
+    image: ghcr.io/andrewloable/holebridge
+    command: host
+    restart: unless-stopped
+    # Host networking, so the LAN route and targets on this machine's network work as on bare metal (Linux
+    # only; on Docker Desktop for macOS and Windows run the installed binary instead).
+    network_mode: host
+    volumes:
+      # host.json and app.key. Keep this volume across upgrades.
+      - holebridge:/config
+    # No tty: the banner prints the key block only to a terminal, and a tty would put it in the logs.
+
+volumes:
+  holebridge:

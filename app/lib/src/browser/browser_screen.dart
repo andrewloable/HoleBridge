@@ -3,13 +3,14 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import 'browser_mode.dart';
 import 'cert_trust.dart';
 import 'origin_map.dart';
 import 'profiles.dart';
+import '../tv/cursor_overlay.dart';
 
 /// The page's events, as the browser screen handles them. A WebView adapter calls these from its
 /// platform callbacks.
@@ -94,11 +95,16 @@ class BrowserScreen extends StatefulWidget {
     required this.trust,
     required this.createWebView,
     required this.launchExternal,
+    this.isTv = false,
     super.key,
   });
 
   /// The host the service belongs to. Its storage profile and certificate pins are kept under it.
   final String hostId;
+
+  /// True on an Android TV. In the in-app browser the page then gets the D-pad cursor, when the view implements
+  /// CursorController.
+  final bool isTv;
 
   /// The service: its name, its kind and the local port bound for it.
   final ServiceView service;
@@ -423,10 +429,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
               ? const Center(child: Text('Could not open this service.'))
               : view == null
               ? const Center(child: CircularProgressIndicator())
-              : view.build(context),
+              : _page(view),
         ),
       ],
     );
+  }
+
+  /// The live page; on a TV, inside the D-pad cursor when the view can take its taps and scrolls. Only the
+  /// page is wrapped: the progress indicator, the error and the login warning stay outside the overlay.
+  Widget _page(BrowserWebView view) {
+    final page = view.build(context);
+    if (!widget.isTv) return page;
+    if (view case final CursorController cursor) return CursorOverlay(controller: cursor, child: page);
+    return page;
   }
 
   /// The service opened in the system browser, with the login warning.

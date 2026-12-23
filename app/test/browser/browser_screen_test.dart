@@ -5,7 +5,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
 import 'package:holebridge/src/browser/browser_mode.dart';
@@ -15,6 +16,7 @@ import 'package:holebridge/src/browser/origin_map.dart';
 import 'package:holebridge/src/browser/profiles.dart';
 import 'package:holebridge/src/store/host_store.dart';
 import 'package:holebridge/src/store/secure_backend.dart';
+import 'package:holebridge/src/tv/cursor_overlay.dart';
 
 /// An in-memory SecureBackend. CertTrust needs a HostStore; no certificate is checked in these tests.
 class _MemoryBackend implements SecureBackend {
@@ -182,6 +184,27 @@ class _FakeWebView implements BrowserWebView {
   }
 }
 
+/// A fake WebView that is also the TV cursor's controller: it records the cursor's taps and scrolls.
+class _CursorWebView implements BrowserWebView, CursorController {
+  final List<Offset> taps = [];
+  final List<double> scrolls = [];
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(key: ValueKey('fake-webview'));
+
+  @override
+  Future<void> load(Uri url) async {}
+
+  @override
+  void dispose() {}
+
+  @override
+  Future<void> tap(Offset position) async => taps.add(position);
+
+  @override
+  Future<void> scroll(double dy) async => scrolls.add(dy);
+}
+
 /// Pumps the screen for [service] in [mode], with the fakes in [recorder] and [profiles].
 Future<void> _pumpScreen(
   WidgetTester tester, {
@@ -193,6 +216,8 @@ Future<void> _pumpScreen(
   String? vpnName,
   String hostId = _hostId,
   CertTrust? trust,
+  bool isTv = false,
+  WebViewFactory? createWebView,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -206,11 +231,12 @@ Future<void> _pumpScreen(
         vpnName: vpnName,
         profiles: profiles,
         trust: trust ?? CertTrust(HostStore(_MemoryBackend())),
-        createWebView: recorder.create,
+        createWebView: createWebView ?? recorder.create,
         launchExternal: (url) async {
           recorder.launched.add(url);
           return true;
         },
+        isTv: isTv,
       ),
     ),
   );
@@ -1178,6 +1204,122 @@ void main() {
         await tester.tap(find.byKey(_accept));
         expect(await second(), isTrue);
       });
+    });
+  });
+
+  group('cursor mode on a TV', () {
+    final overlay = find.byType(CursorOverlay);
+    const page = ValueKey('fake-webview');
+
+    Future<_CursorWebView> pumpCursor(WidgetTester tester, {required BrowserMode mode, required bool isTv}) async {
+      final view = _CursorWebView();
+      await _pumpScreen(
+        tester,
+        service: _web,
+        mode: mode,
+        recorder: _Recorder(),
+        profiles: _FakeProfiles(),
+        isTv: isTv,
+        createWebView: (profile, handlers) => view,
+      );
+      return view;
+    }
+
+    testWidgets('W1: separate mode on a TV puts the page inside the cursor overlay', (tester) async {
+      await pumpCursor(tester, mode: BrowserMode.separate, isTv: true);
+
+      expect(overlay, findsOneWidget);
+      expect(find.descendant(of: overlay, matching: find.byKey(page)), findsOneWidget);
+    });
+
+    testWidgets('W2: Select taps the page at the centre of the overlay', (tester) async {
+      final view = await pumpCursor(tester, mode: BrowserMode.separate, isTv: true);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+
+      final centre = tester.getSize(overlay).center(Offset.zero);
+      expect(view.taps, hasLength(1));
+      expect((view.taps.single - centre).distance, lessThan(0.5));
+      expect(view.scrolls, isEmpty);
+    });
+
+    testWidgets('W3: off a TV there is no overlay', (tester) async {
+      await pumpCursor(tester, mode: BrowserMode.separate, isTv: false);
+
+      expect(overlay, findsNothing);
+      expect(find.byKey(page), findsOneWidget);
+    });
+
+    testWidgets('W4: a view that is not a cursor controller gets no overlay', (tester) async {
+      await _pumpScreen(
+        tester,
+        service: _web,
+        mode: BrowserMode.separate,
+        recorder: _Recorder(),
+        profiles: _FakeProfiles(),
+        isTv: true,
+      );
+
+      expect(overlay, findsNothing);
+      expect(find.byKey(page), findsOneWidget);
+    });
+
+    testWidgets('W5: in shared mode the login warning stays outside the overlay', (tester) async {
+      await pumpCursor(tester, mode: BrowserMode.shared, isTv: true);
+
+      expect(overlay, findsOneWidget);
+      final warning = find.textContaining('logins can collide');
+      expect(warning, findsOneWidget);
+      expect(find.descendant(of: overlay, matching: warning), findsNothing);
+    });
+
+    testWidgets('W6: system mode on a TV creates no view and no overlay', (tester) async {
+      final recorder = _Recorder();
+      await _pumpScreen(
+        tester,
+        service: _web,
+        mode: BrowserMode.system,
+        recorder: recorder,
+        profiles: _FakeProfiles(),
+        isTv: true,
+      );
+
+      expect(overlay, findsNothing);
+      expect(recorder.views, isEmpty);
+    });
+
+    testWidgets('W7: Back leaves the browser', (tester) async {
+      await tester.pumpWidget(const MaterialApp(home: Text('home')));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => BrowserScreen(
+              hostId: _hostId,
+              service: _web,
+              mode: BrowserMode.separate,
+              tryOpening: false,
+              originContext: _origins,
+              vpnName: null,
+              profiles: _FakeProfiles(),
+              trust: CertTrust(HostStore(_MemoryBackend())),
+              createWebView: (profile, handlers) => _CursorWebView(),
+              launchExternal: (url) async => true,
+              isTv: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(overlay, findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BrowserScreen), findsNothing);
+      expect(find.text('home'), findsOneWidget);
     });
   });
 }

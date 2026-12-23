@@ -2,14 +2,16 @@
 // lifecycle after the start, shows the first screen, and on teardown removes the lifecycle and disposes
 // the controller. The engine is a FakeEngineHost, so every host call is recorded in order.
 import 'dart:async';
-import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app.dart';
 import 'package:holebridge/src/browser/browser_screen.dart';
+import 'package:holebridge/src/browser/profiles.dart';
+import 'package:holebridge/src/browser/webview_profile.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:holebridge/src/engine/lifecycle.dart';
 import 'package:holebridge/src/store/host_store.dart';
@@ -352,7 +354,14 @@ void main() {
     /// asks the system browser to open. The engine refuses the host screen's connect, so the ports come
     /// from a services event, as they do once a session is up.
     /// misc, a third service of kind unknown, is bound to port 9100 as well.
-    Future<List<String>> startWithBoundServices(WidgetTester tester) async {
+    Future<List<String>> startWithBoundServices(
+      WidgetTester tester, {
+      WebViewFactory? createWebView,
+      Profiles? profiles,
+      Future<WebViewProbe> Function()? probe,
+      Future<bool> Function(Uri url)? launchExternal,
+      Future<bool> Function()? detectTv,
+    }) async {
       final launched = <String>[];
       launchFlags.clear();
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (call) async {
@@ -375,7 +384,18 @@ void main() {
       final host = FakeEngineHost();
       host.onRequest = (request) =>
           host.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH')));
-      await tester.pumpWidget(HoleBridgeApp(host: host, store: store, platform: Platform.desktop));
+      await tester.pumpWidget(
+        HoleBridgeApp(
+          host: host,
+          store: store,
+          platform: Platform.desktop,
+          createWebView: createWebView,
+          profiles: profiles,
+          webViewProbe: probe,
+          launchExternal: launchExternal,
+          detectTv: detectTv,
+        ),
+      );
       await _settle(tester);
       expect(find.byType(HostScreen), findsOneWidget);
 
@@ -453,6 +473,160 @@ void main() {
         ], reason: 'the system browser is launched as an external application');
       },
     );
+
+    group('with the WebView adapter', () {
+      const separate = WebViewProbe(webViewAvailable: true, perServiceStorage: true);
+      const shared = WebViewProbe(webViewAvailable: true, perServiceStorage: false);
+      const none = WebViewProbe(webViewAvailable: false, perServiceStorage: false);
+      const loginWarning =
+          'Every service on this host uses 127.0.0.1 in one shared browser store, so logins can collide between services.';
+
+      late _FakeWebViews views;
+      late _FakeProfiles profiles;
+      late List<Uri> external;
+
+      setUp(() {
+        views = _FakeWebViews();
+        profiles = _FakeProfiles();
+        external = [];
+      });
+
+      Future<void> start(WidgetTester tester, WebViewProbe Function() probe, {bool tv = false}) async {
+        final launched = await startWithBoundServices(
+          tester,
+          createWebView: views.create,
+          profiles: profiles,
+          probe: () async => probe(),
+          launchExternal: (url) async {
+            external.add(url);
+            return true;
+          },
+          detectTv: () async => tv,
+        );
+        expect(launched, isEmpty, reason: 'the url_launcher channel is not used through the seam');
+      }
+
+      testWidgets('T1: separate mode opens the https service in its own profile, not the system browser', (
+        tester,
+      ) async {
+        await start(tester, () => separate);
+
+        await tester.tap(openOf('web'));
+        await tester.pumpAndSettle();
+
+        expect(profiles.asked, hasLength(1));
+        expect(views.profiles, [profiles.asked.single], reason: 'the factory gets the profile Profiles gave');
+        expect(views.loads, [Uri.parse('https://127.0.0.1:8443/')]);
+        expect(external, isEmpty);
+      });
+
+      testWidgets('T2: separate mode opens the http service over http', (tester) async {
+        await start(tester, () => separate);
+
+        await tester.tap(openOf('jellyfin'));
+        await tester.pumpAndSettle();
+
+        expect(views.loads, [Uri.parse('http://127.0.0.1:8096/')]);
+      });
+
+      testWidgets('T3: separate mode, Try opening starts on https', (tester) async {
+        await start(tester, () => separate);
+
+        await tester.tap(tryOpeningOf('misc'));
+        await tester.pumpAndSettle();
+
+        expect(views.loads.first, Uri.parse('https://127.0.0.1:9100/'));
+      });
+
+      testWidgets('T7: shared mode opens the page with no profile and the login warning', (tester) async {
+        await start(tester, () => shared);
+
+        await tester.tap(openOf('web'));
+        await tester.pumpAndSettle();
+
+        expect(views.profiles, [null]);
+        expect(profiles.asked, isEmpty);
+        expect(find.text(loginWarning), findsOneWidget);
+        expect(external, isEmpty);
+      });
+
+      testWidgets('T8: no WebView: the system browser on a phone', (tester) async {
+        await start(tester, () => none);
+
+        await tester.tap(openOf('web'));
+        await tester.pumpAndSettle();
+
+        expect(external, [Uri.parse('https://127.0.0.1:8443/')]);
+        expect(views.loads, isEmpty);
+      });
+
+      testWidgets('T8: no WebView on a TV: the address only, nothing starts', (tester) async {
+        await start(tester, () => none, tv: true);
+
+        await tester.tap(openOf('web'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Address of this service:'), findsOneWidget);
+        expect(external, isEmpty);
+        expect(views.loads, isEmpty);
+      });
+
+      testWidgets(
+        'T9: Linux and Windows open the system browser whatever the probe says',
+        (tester) async {
+          final probe = defaultTargetPlatform == TargetPlatform.linux ? separate : none;
+          await start(tester, () => probe);
+
+          await tester.tap(openOf('web'));
+          await tester.pumpAndSettle();
+
+          expect(external, [Uri.parse('https://127.0.0.1:8443/')]);
+          expect(views.loads, isEmpty);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      );
+
+      testWidgets(
+        'T9: Windows without a WebView opens the system browser',
+        (tester) async {
+          await start(tester, () => none);
+
+          await tester.tap(openOf('web'));
+          await tester.pumpAndSettle();
+
+          expect(external, [Uri.parse('https://127.0.0.1:8443/')]);
+          expect(views.loads, isEmpty);
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      );
+
+      testWidgets('T10: a probe that throws counts as no WebView', (tester) async {
+        await start(tester, () => throw StateError('probe failed'));
+
+        await tester.tap(openOf('web'));
+        await tester.pumpAndSettle();
+
+        expect(external, [Uri.parse('https://127.0.0.1:8443/')]);
+        expect(views.loads, isEmpty);
+      });
+    });
+  });
+
+  group('the default store profiles', () {
+    test('T4 and T5: openStoreProfile keeps services apart, is stable, and reveals nothing', () async {
+      final store = HostStore(_MemoryBackend());
+      final host = await store.addHost(name: 'living-room', key: _keyA, appKey: _appKey);
+      String id(String service) => '${host.id.length}:${host.id}/$service';
+
+      final web = await openStoreProfile(id('web'), platform: TargetPlatform.android);
+      expect(web, isNot(await openStoreProfile(id('jellyfin'), platform: TargetPlatform.android)));
+      expect(web, await openStoreProfile(id('web'), platform: TargetPlatform.android));
+      for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+        final value = (await openStoreProfile(id('web'), platform: platform)) as String;
+        expect(value, isNot(contains(host.id)), reason: '$platform');
+        expect(value, isNot(contains(_keyA)), reason: '$platform');
+      }
+    });
   });
 
   group('TV', () {
@@ -522,6 +696,21 @@ void main() {
         isEmpty,
         reason: 'a TV with no WebView shows the address and opens no browser',
       );
+    });
+
+    testWidgets('A1: the browser screen knows whether it runs on a TV', (tester) async {
+      await startWithWebService(tester, detectTv: () async => true);
+      await tester.tap(openOf('web'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<BrowserScreen>(find.byType(BrowserScreen)).isTv, isTrue);
+    });
+
+    testWidgets('A1: off a TV the browser screen is not in TV mode', (tester) async {
+      recordLaunches(tester, <String>[]);
+      await startWithWebService(tester, detectTv: () async => false);
+      await tester.tap(openOf('web'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<BrowserScreen>(find.byType(BrowserScreen)).isTv, isFalse);
     });
 
     testWidgets('off a TV, Open still launches the system browser', (tester) async {
@@ -652,4 +841,42 @@ void main() {
       },
     );
   });
+}
+
+/// The app's WebView factory in the tests: records the profile of each view and every load.
+class _FakeWebViews {
+  final List<Object?> profiles = [];
+  final List<Uri> loads = [];
+
+  BrowserWebView create(Object? profile, WebViewHandlers handlers) {
+    profiles.add(profile);
+    return _FakeWebView(loads);
+  }
+}
+
+class _FakeWebView implements BrowserWebView {
+  _FakeWebView(this.loads);
+
+  final List<Uri> loads;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(key: ValueKey('fake-webview'));
+
+  @override
+  Future<void> load(Uri url) async => loads.add(url);
+
+  @override
+  void dispose() {}
+}
+
+/// Profiles that hand out a new object per host and service, recording each one.
+class _FakeProfiles implements Profiles {
+  final List<Object> asked = [];
+
+  @override
+  Future<Object> profileFor(String hostId, String service) async {
+    final profile = Object();
+    asked.add(profile);
+    return profile;
+  }
 }

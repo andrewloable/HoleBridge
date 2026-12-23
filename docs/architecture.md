@@ -763,7 +763,9 @@ tunnel to one host's named services, not a mesh.
 - **Names.** Each service gets one address in the range and the name `<service>.<host>.internal`
   (`.internal` is reserved for private use). `<host>` is the host's name in the app, lowercased
   with dashes, and editable. Hostnames a host owner listed in `origins` resolve to the service's
-  address too. Any port on a service's address reaches that service's target.
+  address too. Any port on a service's address reaches that service's target. A service keeps its
+  address each time VPN mode turns on; a new service gets the lowest free one from 198.18.0.2 up
+  (198.18.0.1 is the DNS address).
 - **DNS.** The app answers queries for its names and forwards every other query, unread and
   unlogged, to the network's normal DNS. The DNS server address is 198.18.0.1, port 53; its queries
   reach the app's one local SOCKS5 front as UDP ASSOCIATE datagrams. iOS sends it only the matching
@@ -777,7 +779,8 @@ tunnel to one host's named services, not a mesh.
   service's address wakes the session, as a connection to its local port does without VPN mode
   ([sessions](#sessions-and-reconnects)).
 - **Android.** `VpnService` runs in the app's process as its foreground service. Turning VPN mode
-  on asks for the system's one-time VPN approval.
+  on asks for the system's one-time VPN approval; if the user declines, VPN mode stays off and
+  Settings says approval is needed.
 - **iOS (M5).** A packet tunnel extension written in Swift runs the stack and the engine on Bare
   Kit directly (D34), within the extension's memory limit (about 50 MB; M1 measures the fit). Keys
   reach it through a keychain group shared with the app. While VPN mode is on, only the extension
@@ -895,10 +898,12 @@ services share one loopback address:
   controls, and Back leaves the browser as usual. Web service tiles also offer **Use the native
   app**, which copies the address for the service's own TV app.
 
-**Where the in-app browser is not possible.** The M1 spike checks, per platform, for a usable
-WebView with storage separated per service:
+**Where the in-app browser is not possible.** At start the app probes for a usable WebView with storage
+separated per service (decisions D40). Today that gives: Android, separate storage where the system
+WebView supports profiles, otherwise one shared store; iOS and macOS, one shared store until separate
+data stores land; Windows and Linux desktop, the system browser.
 
-| Spike result | Open does |
+| Probe result | Open does |
 |---|---|
 | Pass | Opens the in-app browser |
 | WebView present, no separation | Opens the in-app browser with one shared store, and warns that logins can collide |
@@ -922,8 +927,8 @@ target.
 |---|---|
 | Android phones | Android 10+ (flutter_pear_bare `minSdk` 29). **VPN mode** runs as a `VpnService`, the foreground service that keeps the app running ([VPN mode](#vpn-mode-android-and-ios)). The app drives the worklet's lifecycle itself through `BareWorklet` (it does not use flutter_pear's `Pear` class), so the worklet is not suspended while VPN mode is on. If Play rejects the `VpnService` declaration, VPN mode ships only in the APK from GitHub Releases. |
 | Android TV, Google TV | Same APK. D-pad focus navigation, a leanback launcher entry, and the browser's cursor mode. Android 10+ only: older TVs, including Fire TV on Fire OS 7 (Android 9), are out. No camera: a host is added from a phone over the LAN ([handoff](#adding-a-host-to-a-tv-handoff)). After that, other hosts of the same deployment can be typed in three groups of three. VPN mode as on phones, so TV apps such as Jellyfin's reach services by name; M1 checks the VPN approval on a TV box. |
-| iOS | iOS suspends a backgrounded app's networking. VPN mode (M5) runs in a packet tunnel extension; until then, or if it cannot fit, the tunnel works while the app is on screen, and the in-app browser covers web services. The M1 spike decides whether the engine and the network stack fit in the extension (pass rule in the [design](designs/p2p-tunnel-mvp.md)). LAN probes need the local network permission prompt. flutter_pear_bare on iOS is simulator-validated so far; real-device validation starts in M1. |
-| macOS, Windows | flutter_pear_bare runs `bare` as a subprocess; the in-app browser uses WKWebView or WebView2. On macOS the app sandbox is off, so the subprocess can run, and LAN probes need `NSLocalNetworkUsageDescription`. |
+| iOS | iOS suspends a backgrounded app's networking. VPN mode (M5) runs in a packet tunnel extension; until then, or if it cannot fit, the tunnel works while the app is on screen, and the in-app browser covers web services: it keeps the app, and so the tunnel, in the foreground, where the system browser would send it to the background. The M1 spike decides whether the engine and the network stack fit in the extension (pass rule in the [design](designs/p2p-tunnel-mvp.md)). LAN probes need the local network permission prompt. flutter_pear_bare on iOS is simulator-validated so far; real-device validation starts in M1. |
+| macOS, Windows | flutter_pear_bare runs `bare` as a subprocess. On macOS the in-app browser uses WKWebView, the app sandbox is off, so the subprocess can run, and LAN probes need `NSLocalNetworkUsageDescription`. Windows opens web services in the system browser until WebView2 is decided (decisions D40, Q15). |
 | Linux desktop | As above, but Flutter has no first-party WebView, so **Open** uses the system browser ([fallback](#the-in-app-browser)). |
 | Apple TV | Not planned: Flutter has no official tvOS support. |
 

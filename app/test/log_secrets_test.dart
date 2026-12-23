@@ -5,12 +5,11 @@
 // The capture covers debugPrint, print, FlutterError reports, and dart:io stdout and stderr. A dart:developer
 // log cannot be captured from a test, so the last test scans the app's lib/ for it and for the logging
 // packages instead.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
@@ -26,6 +25,7 @@ import 'package:holebridge/src/ui/settings_screen.dart';
 import 'package:holebridge/src/vpn/vpn_mode_control.dart';
 
 import 'helpers/fake_engine_host.dart';
+import 'helpers/log_capture.dart';
 
 /// An in-memory SecureBackend, as the one in test/app_controller_test.dart is.
 class _MemoryBackend implements SecureBackend {
@@ -201,98 +201,6 @@ List<String> _unseenLogChannelsIn(String source) => [
     if (source.contains(channel)) channel,
 ];
 
-/// What the capture wrote while a flow ran: debugPrint, print, FlutterError reports, stdout and stderr.
-final List<String> _lines = [];
-
-/// The text of the FlutterError sentinel. The capture does not pass it on to the handler that was set before.
-const _flutterErrorSentinel = 'sentinel: FlutterError';
-
-/// A stdout or stderr that keeps each text written to it in [_sink] instead of the console. The flows write
-/// only these members. Every other member goes to noSuchMethod, which returns null.
-class _CapturingStdout implements Stdout {
-  _CapturingStdout(this._sink);
-
-  final List<String> _sink;
-
-  @override
-  void write(Object? object) => _sink.add('$object');
-
-  @override
-  void writeln([Object? object = '']) => _sink.add('$object');
-
-  @override
-  void writeAll(Iterable<dynamic> objects, [String separator = '']) =>
-      _sink.add(objects.join(separator));
-
-  @override
-  void writeCharCode(int charCode) => _sink.add(String.fromCharCode(charCode));
-
-  @override
-  void add(List<int> data) => _sink.add(utf8.decode(data, allowMalformed: true));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// Runs [flow] with every channel a line can take routed into [_lines]: debugPrint, print (a zone spec),
-/// FlutterError reports (FlutterError.onError), and dart:io stdout and stderr (IOOverrides). Each hook is
-/// restored before this returns: flutter_test fails a test that leaves one changed.
-Future<void> _capturing(Future<void> Function() flow) async {
-  _lines.clear();
-  final debugPrintBefore = debugPrint;
-  final onErrorBefore = FlutterError.onError;
-  debugPrint = (String? message, {int? wrapWidth}) {
-    if (message != null) _lines.add(message);
-  };
-  FlutterError.onError = (details) {
-    _lines.add(details.toString());
-    _lines.add(details.exceptionAsString());
-    // Any other report also goes to the handler that was set before, so a widget test still fails on a
-    // framework error, as it does without the capture. The sentinel goes to the capture only.
-    if (details.exception != _flutterErrorSentinel) onErrorBefore?.call(details);
-  };
-  try {
-    await IOOverrides.runZoned(
-      () => runZoned(
-        flow,
-        zoneSpecification: ZoneSpecification(print: (self, parent, zone, line) => _lines.add(line)),
-      ),
-      stdout: () => _CapturingStdout(_lines),
-      stderr: () => _CapturingStdout(_lines),
-    );
-  } finally {
-    debugPrint = debugPrintBefore;
-    FlutterError.onError = onErrorBefore;
-  }
-}
-
-/// Proves the capture sees every channel, so that an empty capture means that no line was printed. Each
-/// sentinel must appear in the capture (a FlutterError report adds more than one line, so this checks by
-/// containment), and the capture is cleared after.
-void _expectCaptureWorks() {
-  debugPrint('sentinel: debugPrint');
-  // The app never calls print; the sentinel uses it only to prove the zone capture sees it.
-  // ignore: avoid_print
-  print('sentinel: print');
-  FlutterError.reportError(FlutterErrorDetails(exception: _flutterErrorSentinel));
-  stdout.writeln('sentinel: stdout');
-  stderr.writeln('sentinel: stderr');
-  for (final sentinel in [
-    'sentinel: debugPrint',
-    'sentinel: print',
-    _flutterErrorSentinel,
-    'sentinel: stdout',
-    'sentinel: stderr',
-  ]) {
-    expect(
-      _lines.any((line) => line.contains(sentinel)),
-      isTrue,
-      reason: 'the capture sees "$sentinel"',
-    );
-  }
-  _lines.clear();
-}
-
 /// A fake engine that answers every request ok.
 FakeEngineHost _answeringHost() {
   final host = FakeEngineHost();
@@ -391,8 +299,8 @@ void main() {
       final controller = AppController(host, store);
       addTearDown(controller.dispose);
 
-      await _capturing(() async {
-        _expectCaptureWorks();
+      await capturing(() async {
+        expectCaptureWorks();
 
         // Relay: start() sends the stored relay key with the held application key.
         await controller.start();
@@ -483,7 +391,7 @@ void main() {
         reason: 'the sent application key is one the check looks for',
       );
 
-      _expectNoSecretIn(_lines, where: 'the controller flows');
+      _expectNoSecretIn(capturedLines, where: 'the controller flows');
 
       // The origins are kept off the wire from Dart: no request carries one, and no line prints one.
       final originHex = _hex(Uint8List.fromList(utf8.encode(_originUrl)));
@@ -494,7 +402,7 @@ void main() {
           reason: 'a request of type ${request.type} carries a service origin',
         );
       }
-      _expectNoSecretIn(_lines, where: 'the controller flows, origins', secrets: _originSecrets);
+      _expectNoSecretIn(capturedLines, where: 'the controller flows, origins', secrets: _originSecrets);
     });
   });
 
@@ -504,9 +412,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await _capturing(() => _copyAndReport(tester));
+      await capturing(() => _copyAndReport(tester));
 
-      _expectNoSecretIn(_lines, where: 'the diagnostics copy and report');
+      _expectNoSecretIn(capturedLines, where: 'the diagnostics copy and report');
     });
   });
 
@@ -522,8 +430,8 @@ void main() {
       await controller.connect(home.id);
       final mark = host.sent.length;
 
-      await _capturing(() async {
-        _expectCaptureWorks();
+      await capturing(() async {
+        expectCaptureWorks();
 
         // A relay key typed in lower case with dashes is stored, and sent at once with the held application key.
         expect(await controller.setRelayKey(_relayTyped), isNull);
@@ -555,7 +463,7 @@ void main() {
       expect(sent[4], isA<CloseRequest>());
       expect((sent[5] as ConnectRequest).bind, '127.0.0.1');
 
-      _expectNoSecretIn(_lines, where: 'setRelayKey and setShared');
+      _expectNoSecretIn(capturedLines, where: 'setRelayKey and setShared');
     });
   });
 
@@ -579,8 +487,8 @@ void main() {
         await controller.connect(home.id);
         final mark = host.sent.length;
 
-        await _capturing(() async {
-          _expectCaptureWorks();
+        await capturing(() async {
+          expectCaptureWorks();
           await tester.pumpWidget(
             MaterialApp(
               home: SettingsScreen(
@@ -623,7 +531,7 @@ void main() {
 
         // The relay key field is the user's input: its content is an EditableText, which the shown text does not
         // include. Everything else on the screen, and everything printed, holds no secret.
-        _expectNoSecretIn(_lines, where: 'the settings screen, printed');
+        _expectNoSecretIn(capturedLines, where: 'the settings screen, printed');
         _expectNoSecretIn(_shownTexts(tester), where: 'the settings screen, shown text');
       },
     );
@@ -666,8 +574,8 @@ void main() {
       addTearDown(controller.dispose);
       await controller.start();
 
-      await _capturing(() async {
-        _expectCaptureWorks();
+      await capturing(() async {
+        expectCaptureWorks();
         await tester.pumpWidget(
           MaterialApp(
             home: HostScreen(controller: controller, store: store, hostId: home.id),
@@ -731,7 +639,7 @@ void main() {
       expect(clipboard.copied, ['127.0.0.1:8081'], reason: 'Copy address wrote the local address');
 
       // The service name and the local port are shown on purpose, so they are left out of this check.
-      _expectNoSecretIn(_lines, where: 'the host screen, printed', secrets: _hostScreenSecrets);
+      _expectNoSecretIn(capturedLines, where: 'the host screen, printed', secrets: _hostScreenSecrets);
       _expectNoSecretIn(
         clipboard.copied,
         where: 'the host screen, copied',
@@ -762,8 +670,8 @@ void main() {
       addTearDown(controller.dispose);
       await controller.start();
 
-      await _capturing(() async {
-        _expectCaptureWorks();
+      await capturing(() async {
+        expectCaptureWorks();
         await tester.pumpWidget(
           MaterialApp(
             home: AddHostScreen(
@@ -782,7 +690,7 @@ void main() {
       expect(find.byKey(_hostScreenKey), findsOneWidget);
       expect(host.requestsOf<ConnectRequest>().single.key, _hostKey);
       _expectNoSecretIn(
-        _lines,
+        capturedLines,
         where: 'pasting a valid key link, printed',
         secrets: _addHostSecrets,
       );
@@ -823,8 +731,8 @@ void main() {
         addTearDown(controller.dispose);
         await controller.start();
 
-        await _capturing(() async {
-          _expectCaptureWorks();
+        await capturing(() async {
+          expectCaptureWorks();
           await tester.pumpWidget(
             MaterialApp(
               home: AddHostScreen(
@@ -906,7 +814,7 @@ void main() {
 
         // The unknown key went to the engine, so the failed try was real.
         expect(host.requestsOf<ConnectRequest>().map((r) => r.key), contains(_unfoundKey));
-        _expectNoSecretIn(_lines, where: 'the add-host steps, printed', secrets: _addHostSecrets);
+        _expectNoSecretIn(capturedLines, where: 'the add-host steps, printed', secrets: _addHostSecrets);
       },
     );
   });
@@ -947,7 +855,7 @@ void main() {
 /// and the report have something to remove. The clipboard text and the issue link are then checked for every
 /// secret, as the capture is for lines. The capture is expected to be set up by the caller.
 Future<void> _copyAndReport(WidgetTester tester) async {
-  _expectCaptureWorks();
+  expectCaptureWorks();
 
   final copied = <String>[];
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (

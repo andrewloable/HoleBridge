@@ -1,6 +1,6 @@
 // One service of the host screen. The service's kind decides what its tile offers
 // (docs/cli.md#the-app, docs/architecture.md#service-kinds).
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
