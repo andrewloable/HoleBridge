@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
+import '../store/host_store.dart' show vpnLabel;
 
 /// One service of a host, as a tile.
 ///
@@ -96,7 +97,8 @@ class ServiceTile extends StatelessWidget {
               spacing: 8,
               children: web
                   ? [
-                      TextButton(onPressed: onOpen, child: const Text('Open')),
+                      // The screen's primary action: on a TV the remote starts on the first Open that appears.
+                      TextButton(autofocus: true, onPressed: onOpen, child: const Text('Open')),
                       TextButton(onPressed: copy, child: const Text('Use the native app')),
                     ]
                   : [
@@ -113,16 +115,9 @@ class ServiceTile extends StatelessWidget {
 }
 
 /// The VPN name of [service] on the host called [hostName]: `<service>.<host>.internal`, with the host label
-/// of [_vpnHostLabel]. Copy address copies it with VPN mode on, and the browser screen opens it there.
+/// of [vpnLabel]. Copy address copies it with VPN mode on, and the browser screen opens it there.
 String vpnNameOf(String service, String hostName) =>
-    '$service.${_vpnHostLabel(hostName)}.internal';
-
-/// The host label of a VPN name: the host's name lowercased, each run of characters other than a to z and
-/// 0 to 9 replaced by one dash, with dashes trimmed at the ends (spec/ipc.md, decided point 7).
-String _vpnHostLabel(String hostName) => hostName
-    .toLowerCase()
-    .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-    .replaceAll(RegExp(r'^-+|-+$'), '');
+    '$service.${vpnLabel(hostName)}.internal';
 
 /// Asks for the local port of one service. Save returns the port typed when it is from 1 to 65535.
 class _PortDialog extends StatefulWidget {

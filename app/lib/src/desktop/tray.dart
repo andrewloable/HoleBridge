@@ -14,8 +14,7 @@ import '../engine/engine_host.dart';
 const _iconPng = 'assets/tray/app_icon.png';
 const _iconIco = 'assets/tray/app_icon.ico';
 
-/// The app window. Nothing implements it for the app yet: the window plugin that close-to-tray needs is
-/// not approved (see the notes of HoleBridge-5vk.21).
+/// The app window. AppWindow (desktop.dart) is the implementation the app uses.
 abstract interface class DesktopWindow {
   /// Hides the window. The app keeps running.
   Future<void> hide();
@@ -54,9 +53,8 @@ class TrayMenuItem {
   final String label;
 }
 
-/// Start at login, through the platform's launch-at-login mechanism. Nothing implements it for the app
-/// yet: tray_manager does not cover it, and the package that does is not approved (see the notes of
-/// HoleBridge-5vk.21).
+/// Start at login, through the platform's launch-at-login mechanism. LoginItem (desktop.dart) is the
+/// implementation the app uses.
 abstract interface class LaunchAtStartup {
   Future<bool> isEnabled();
   Future<void> enable();
@@ -143,14 +141,15 @@ class DesktopShell {
   bool _started = false;
 
   /// Shows the tray icon and starts handling close requests and menu picks. Call once. The engine must
-  /// already be running: start does not start it.
+  /// already be running: start does not start it. When the tray icon cannot be shown it throws, and the
+  /// window keeps closing as usual, because nothing could bring a hidden window back.
   Future<void> start() async {
     if (_started) return;
     _started = true;
-    window.closeRequests.listen((_) => unawaited(window.hide()));
     tray.selections.listen((id) => unawaited(_pick(id)));
     await tray.show();
     await tray.setMenu(_menu());
+    window.closeRequests.listen((_) => unawaited(window.hide()));
   }
 
   /// Replaces the hosts the menu lists, with their routes. The app calls it when the controller changes.

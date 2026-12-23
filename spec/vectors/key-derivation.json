@@ -1,5 +1,5 @@
 {
-  "description": "PROVISIONAL, not frozen: do not commit this file until the owner runs HoleBridge-3vg or accepts the proposed Argon2id cost (docs/security.md, Derivation); committing freezes the derivation. Derivation v1 from docs/security.md: salt = BLAKE2b-128(label salt || appKey); root = Argon2id13(normalized key, salt, OPS, MEM) with OPS 3 and MEM 67108864 bytes (64 MiB); seed(role) = BLAKE2b-256(label role || root), keyed with appKey; public key = Ed25519 seed key pair. lanProbeKey is the lan seed itself, the key that MACs LAN probes and replies (docs/architecture.md, LAN probe). Host keys use the holebridge key v1 labels and the roles host, client and lan; relay keys use the holebridge relay v1 labels and the roles server and member. Every byte value is lowercase hex. normalized is the ASCII of the 9-symbol key, which is 7KQM4X9TR, HJKMNPQRS or 0123ABCDE. Application keys: bytes 0x00 to 0x1f, and 0xff repeated 32 times. Test values only. Written by spec/gen/derive.js.",
+  "description": "PROVISIONAL, not frozen: do not commit this file until the owner runs HoleBridge-3vg or accepts the proposed Argon2id cost (docs/security.md, Derivation); committing freezes the derivation. Derivation v1 from docs/security.md: salt = BLAKE2b-128(label salt || appKey); root = Argon2id13(normalized key, salt, OPS, MEM) with OPS 3 and MEM 67108864 bytes (64 MiB); seed(role) = BLAKE2b-256(label role || root), keyed with appKey; public key = Ed25519 seed key pair. lanProbeKey is the lan seed itself, the key that MACs LAN probes and replies (docs/architecture.md, LAN probe). Host keys use the holebridge key v1 labels and the roles host, client and lan; relay keys use the holebridge relay v1 labels and the roles server and member. Every byte value is lowercase hex. normalized is the ASCII of the 9-symbol key, which is 7KQM4X9TR, HJKMNPQRS or 0123ABCDE, or of the 18-symbol strong key 7KQM4X9TR2WD8HPA3F or HJKMNPQRSTVWXYZ012. Application keys: bytes 0x00 to 0x1f, and 0xff repeated 32 times. Test values only. Written by spec/gen/derive.js.",
   "reference": "sodium-universal 5.0.1: crypto_generichash, crypto_pwhash (ALG_ARGON2ID13), crypto_sign_seed_keypair",
   "OPS": 3,
   "MEM": 67108864,
@@ -105,6 +105,74 @@
         "lan": "917cf74406c14c55adfa050a0e4a95b096deb37fdf349a9ccc5e492ebffdb119"
       },
       "lanProbeKey": "e694449297c152e205a57bac50da5e62d0ac2929369333f26afb6885e5e8b39e"
+    },
+    {
+      "appKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "normalized": "374b514d3458395452325744384850413346",
+      "salt": "01c95b14e6ea4a8b4b4ac8a2c8d0a3bf",
+      "root": "423823ad781712baf67e2989a96f1fb25afe22c159afcd98f15c1755f9e8308a",
+      "seeds": {
+        "host": "9ec0cd7df9d4af9e0104a9828b81bcbbd4a846185998d10aaba474a2c1e454b4",
+        "client": "88f4b375903836fdf31f3772d750033e111bfdd4c1db6f2624ff3b1a227afdd6",
+        "lan": "eba8423ab7c800b3ff0752d7a8d89dff21980776143c3e15b0d7cdd222848109"
+      },
+      "publicKeys": {
+        "host": "00f15d51872f2f18f09a2c83933c93b47bb1366525308ddff8df588942696102",
+        "client": "6bc4b46868c7bcba714b6c106abe8dbb161d010099a748022807063367a2cc24",
+        "lan": "3020190b7a343cb0eefd13b391631f4b0ac510b04f16a24ad15b9df9f9e01d01"
+      },
+      "lanProbeKey": "eba8423ab7c800b3ff0752d7a8d89dff21980776143c3e15b0d7cdd222848109"
+    },
+    {
+      "appKey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "normalized": "374b514d3458395452325744384850413346",
+      "salt": "bddbb1002cc15ddd35096c180c113516",
+      "root": "91f880043151026e9761ade11e639f294c40a4032eb2d4aba284c6da51a07271",
+      "seeds": {
+        "host": "9e68174a36706e430abafc0a714c086f3b0734f79e6b7992f22376fe6120f21a",
+        "client": "f1b5b293a884e7be4058ed464bb47292ec712a7707f9e646e75210fec2086ba9",
+        "lan": "6801f373c69f8f669bbe30a5a7493575b6ae15c790ab164d57e79c25161f340b"
+      },
+      "publicKeys": {
+        "host": "0ded1cae1ae408fed0f8bac8facf6d0b4736bc32b2ffe65f70dcb24093862499",
+        "client": "3371112eff74f3687a71c495b3dc21aeb905ab6987c556127d187caa5e2511ba",
+        "lan": "4211eff75ec313be821d77393a6d841bc02fe9d5276fd180acb949832a5b8af9"
+      },
+      "lanProbeKey": "6801f373c69f8f669bbe30a5a7493575b6ae15c790ab164d57e79c25161f340b"
+    },
+    {
+      "appKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "normalized": "484a4b4d4e5051525354565758595a303132",
+      "salt": "01c95b14e6ea4a8b4b4ac8a2c8d0a3bf",
+      "root": "e12e8e633721b3e28056388a7b3506db08c10e4335b64f68ac94a819ca01ee3c",
+      "seeds": {
+        "host": "d8e4b3a328df4c2f4efe59680de9045139aba7134835e8a4341a08a4714dbc9e",
+        "client": "51f50e93b4b82ce6a88677e528bfc78ab17008050183ef139a4d7786ff9c4e77",
+        "lan": "4f6a7e1e0e83493dbf57bfc36225d52dd468cf0974d1b66adcc159efb44fae81"
+      },
+      "publicKeys": {
+        "host": "6ab14cff7e058f064efb8455c6253306e12eef8dd25da01061ddbd64711258b4",
+        "client": "19408c962496fe62e8d9bcb57b184ee41cc980f9836d31aa8f7706e5f42442af",
+        "lan": "36935d9101f6aa0d8c3ec52645318f243d3e6503ac50d1d37c689bcf16ad8a57"
+      },
+      "lanProbeKey": "4f6a7e1e0e83493dbf57bfc36225d52dd468cf0974d1b66adcc159efb44fae81"
+    },
+    {
+      "appKey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "normalized": "484a4b4d4e5051525354565758595a303132",
+      "salt": "bddbb1002cc15ddd35096c180c113516",
+      "root": "b8b364e381e4b1e2a77aaff0ab94756a08dd5741ff34fb3957e60d6028a96cb4",
+      "seeds": {
+        "host": "587e249324ac6e381d306763423419c7c316af26ff3cfdd08685306f23beca2f",
+        "client": "230b8bd48cbc1afd64c07b932fdbbd4ff23948dd7934ce1c5461fc0f8fabf071",
+        "lan": "5558ed6bef17cb8a7d5f538fe36dc460073e3e5646805313a3ad2de8ab6f4f7a"
+      },
+      "publicKeys": {
+        "host": "90d7a5e28fd7854cc6c096cbd0aeb60d262bba117b33e62ed836878b42089da2",
+        "client": "79f44737b4049cb9d4cc5210c44a40a2818a66469c05e78869cb01edadba3cff",
+        "lan": "9eb45bf918766b19348ee22c4cad6b16ab06b38b0c2af779cbf7a6f8e328cf33"
+      },
+      "lanProbeKey": "5558ed6bef17cb8a7d5f538fe36dc460073e3e5646805313a3ad2de8ab6f4f7a"
     }
   ],
   "relayKeys": [

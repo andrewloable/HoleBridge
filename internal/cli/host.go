@@ -31,7 +31,6 @@ import (
 	"github.com/andrewloable/HoleBridge/internal/status"
 	"github.com/andrewloable/HoleBridge/pears/dhtrpc"
 	"github.com/andrewloable/HoleBridge/pears/hyperdht"
-	"github.com/andrewloable/HoleBridge/pears/noise"
 )
 
 // The host command registers itself here, as the other commands do.
@@ -80,6 +79,10 @@ func hostWith(r hostRunner) Command {
 		if err != nil {
 			return err
 		}
+		identity, err := config.LoadIdentity(dir)
+		if err != nil {
+			return err
+		}
 		cfg, err := loadHost(dir, true)
 		if err != nil {
 			return err
@@ -120,6 +123,7 @@ func hostWith(r hostRunner) Command {
 			Dir:       dir,
 			Config:    cfg,
 			AppKey:    appKey,
+			Identity:  identity,
 			LAN:       lanEnabled(cfg),
 			Bootstrap: nodes,
 			Logger:    logger,
@@ -246,7 +250,7 @@ func isTerminal(w io.Writer) bool {
 }
 
 // printBanner prints the banner of a running host or share: its first line (Hosting or Sharing), the key block or hint,
-// and the LAN, Internet and Relay lines (docs/cli.md, hosting). The key block holds the application key, so it is
+// the LAN and Internet lines, and a Relay line when host.json has a relay (docs/cli.md, hosting). The key block holds the application key, so it is
 // printed only when out is a terminal; otherwise hint is printed in its place, and the other lines are printed in every
 // case. The key block is built before the host starts, so a QR code that cannot be made stops the command before
 // anything runs.
@@ -269,8 +273,6 @@ func printBanner(out io.Writer, first, block, hint string, rh runningHost, lanOn
 	fmt.Fprintln(out, internetLine(rh.NAT()))
 	if relaySet {
 		fmt.Fprintln(out, "Relay: set")
-	} else {
-		fmt.Fprintln(out, "Relay: none set")
 	}
 }
 
@@ -281,7 +283,7 @@ func internetLine(n dhtrpc.NATInfo) string {
 	case n.Host == "":
 		return "Internet: unknown (no peer has reported our address yet)"
 	case n.Randomized:
-		return "Internet: not reachable (NAT: random, the ports change, so a relay may be needed)"
+		return "Internet: not reachable (NAT: random, the ports change, so some mobile networks may not connect)"
 	case n.Firewalled:
 		return "Internet: not reachable (no ping has reached us from outside yet)"
 	}
@@ -317,10 +319,11 @@ func hostingLine(cfg *config.Config, state config.State) string {
 // config the host last applied, the DHT node's NAT state, the relay setting the host started with and the host's
 // live sessions.
 type control struct {
-	h     *host.Host
-	dir   string
-	dht   *hyperdht.DHT
-	relay bool // whether host.json had a relay when the host started: set once, so a reload does not change it
+	h        *host.Host
+	dir      string
+	dht      *hyperdht.DHT
+	relay    bool   // whether host.json had a relay when the host started: set once, so a reload does not change it
+	identity string // the fingerprint of the host's identity
 
 	mu  sync.Mutex
 	cfg *config.Config // the config the host runs: set at start and after each reload
@@ -356,7 +359,7 @@ func (c *control) Status() status.Status {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	st := status.Status{NAT: c.dht.NAT(), Relay: c.relay, Sessions: []status.Session{}}
+	st := status.Status{NAT: c.dht.NAT(), Relay: c.relay, Identity: c.identity, Sessions: []status.Session{}}
 	for _, name := range names {
 		kind := cfg.Services[name].Kind
 		if kind == "" {
@@ -368,7 +371,7 @@ func (c *control) Status() status.Status {
 		st.Services = append(st.Services, status.Service{Name: name, Kind: kind})
 	}
 	for _, s := range c.h.Sessions() {
-		st.Sessions = append(st.Sessions, status.Session{Route: s.Route, Streams: s.Streams, Flows: s.Flows, BytesIn: s.BytesIn, BytesOut: s.BytesOut})
+		st.Sessions = append(st.Sessions, status.Session{Key: s.Key, Route: s.Route, Streams: s.Streams, Flows: s.Flows, BytesIn: s.BytesIn, BytesOut: s.BytesOut})
 	}
 	return st
 }
@@ -380,6 +383,7 @@ type hostRequest struct {
 	Dir       string
 	Config    *config.Config
 	AppKey    [32]byte
+	Identity  ed25519.PrivateKey // the host's identity key: a secret, never logged
 	LAN       bool
 	Bootstrap []string
 	Logger    *slog.Logger
@@ -431,31 +435,27 @@ func (defaultHostRunner) Start(ctx context.Context, req hostRequest) (runningHos
 	w := kinds.NewWatcher(req.Config, req.Dir, func(ctx context.Context, target string) (protocol.Kind, bool) {
 		return kinds.Detect(ctx, target, kinds.Options{})
 	}, time.Now)
-	h, err := host.New(req.Config, req.AppKey, host.Options{DHT: d, Dir: req.Dir, Log: req.Logger, Kinds: w.Kind, Touch: w.Touch})
+	h, err := host.New(req.Config, req.AppKey, host.Options{DHT: d, Identity: req.Identity, Dir: req.Dir, Log: req.Logger, Kinds: w.Kind, Touch: w.Touch})
 	if err != nil {
 		d.Close()
 		return nil, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	lh := &liveHost{
-		control: &control{h: h, dir: req.Dir, dht: d, relay: req.Config.Relay != "", cfg: req.Config},
-		start:   req.Config,
-		appKey:  req.AppKey,
-		logger:  req.Logger,
-		ctx:     runCtx,
+		control: &control{h: h, dir: req.Dir, dht: d, relay: req.Config.Relay != "", cfg: req.Config, identity: fingerprintOf(req.Identity)},
 		cancel:  cancel,
 		stopped: make(chan struct{}),
 		watcher: w,
 		watched: make(chan struct{}),
 	}
 	if req.LAN {
-		route, err := startLAN(runCtx, h, req.Config, req.AppKey, req.Logger)
+		route, err := startLAN(runCtx, h, req.Config, req.Logger)
 		if err != nil {
 			cancel()
 			d.Close()
 			return nil, err
 		}
-		lh.lan, lh.key = route, req.Config.Key
+		lh.lan = route
 	}
 	go func() {
 		err := h.Run(runCtx)
@@ -471,24 +471,17 @@ func (defaultHostRunner) Start(ctx context.Context, req hostRequest) (runningHos
 }
 
 // liveHost is a host that defaultHostRunner started: the runningHost of the command, and the handler of the control
-// socket. Its Reload also moves the LAN route to a changed key, since the LAN listener is keyed by the host key and
-// internal/host does not move it. Its Reload also gives the kinds watcher the applied config, so a service added while
-// the host runs is checked at once.
+// socket. Its Reload also gives the kinds watcher the applied config, so a service added while the host runs is checked
+// at once. The LAN route asks the host for its keys as it goes, so a reload does not touch it.
 type liveHost struct {
 	*control
-	start   *config.Config // the config the host started with: the LAN ports and limits are read at start
-	appKey  [32]byte
-	logger  *slog.Logger
-	ctx     context.Context    // the context the host and its LAN route run under
 	cancel  context.CancelFunc // ends the host and its LAN route
 	stopped chan struct{}      // closed when the host's Run has returned
 	runErr  error              // Run's error, read after stopped
 	watcher *kinds.Watcher     // the kinds of the services with no kind
 	watched chan struct{}      // closed when the watcher's Run has returned
 
-	lanMu sync.Mutex
-	lan   *lanRoute // nil while the LAN route is off
-	key   string    // the host key the LAN route listens under
+	lan *lanRoute // nil while the LAN route is off
 }
 
 // NAT returns the node's NAT state.
@@ -498,16 +491,13 @@ func (lh *liveHost) NAT() dhtrpc.NATInfo {
 
 // LANAddr returns the host's LAN addresses, or "" while the LAN route is off.
 func (lh *liveHost) LANAddr() string {
-	lh.lanMu.Lock()
-	defer lh.lanMu.Unlock()
 	if lh.lan == nil {
 		return ""
 	}
 	return strings.Join(host.LANAddresses(), ", ")
 }
 
-// Reload applies host.json to the host. When the host key changed, the LAN route is moved to the new key: it closes
-// and listens again under the new key, on the ports the host started with.
+// Reload applies host.json to the host, then to the kinds watcher.
 func (lh *liveHost) Reload() error {
 	if err := lh.control.Reload(); err != nil {
 		return err
@@ -516,28 +506,6 @@ func (lh *liveHost) Reload() error {
 	applied := lh.control.cfg
 	lh.control.mu.Unlock()
 	lh.watcher.Reload(applied)
-
-	lh.lanMu.Lock()
-	defer lh.lanMu.Unlock()
-	if lh.lan == nil {
-		return nil
-	}
-	cfg, err := config.Load(lh.dir)
-	if err != nil {
-		return err
-	}
-	if cfg.Key == lh.key {
-		return nil
-	}
-	lh.lan.close()
-	lh.lan = nil
-	lanCfg := *lh.start
-	lanCfg.Key = cfg.Key
-	route, err := startLAN(lh.ctx, lh.control.h, &lanCfg, lh.appKey, lh.logger)
-	if err != nil {
-		return err
-	}
-	lh.lan, lh.key = route, cfg.Key
 	return nil
 }
 
@@ -546,12 +514,9 @@ func (lh *liveHost) Reload() error {
 func (lh *liveHost) Wait() error {
 	<-lh.stopped
 	<-lh.watched
-	lh.lanMu.Lock()
 	if lh.lan != nil {
 		lh.lan.close()
-		lh.lan = nil
 	}
-	lh.lanMu.Unlock()
 	lh.dht.Close()
 	return lh.runErr
 }
@@ -564,14 +529,10 @@ type lanRoute struct {
 	cancel context.CancelFunc
 }
 
-// startLAN binds the LAN UDP discovery port and the LAN TCP port of cfg, under the host key that cfg and appKey derive,
-// and serves them until ctx ends: probes are answered, and each admitted stream is served by h. A port that another
-// program holds fails with HB-LAN-PORT-IN-USE.
-func startLAN(ctx context.Context, h *host.Host, cfg *config.Config, appKey [32]byte, logger *slog.Logger) (*lanRoute, error) {
-	d, err := keys.Derive(cfg.Key, appKey)
-	if err != nil {
-		return nil, err
-	}
+// startLAN binds the LAN UDP discovery port and the LAN TCP port of cfg, and serves them until ctx ends, under the keys
+// h serves: probes are answered, and each admitted stream is served by h. A port that another program holds fails with
+// HB-LAN-PORT-IN-USE.
+func startLAN(ctx context.Context, h *host.Host, cfg *config.Config, logger *slog.Logger) (*lanRoute, error) {
 	udp, err := net.ListenPacket("udp", ":"+strconv.Itoa(cfg.LAN.DiscoveryPort))
 	if err != nil {
 		return nil, lanPortError("udp", cfg.LAN.DiscoveryPort, err)
@@ -582,14 +543,8 @@ func startLAN(ctx context.Context, h *host.Host, cfg *config.Config, appKey [32]
 		return nil, lanPortError("tcp", cfg.LAN.Port, err)
 	}
 
-	var hostKP noise.KeyPair
-	copy(hostKP.Public[:], d.Host.Public().(ed25519.PublicKey))
-	copy(hostKP.Secret[:], d.Host)
-	var clientPub [32]byte
-	copy(clientPub[:], d.Client.Public().(ed25519.PublicKey))
-
 	lanCtx, cancel := context.WithCancel(ctx)
-	lis := lan.NewListener(tcp, hostKP, func(remote [32]byte) bool { return remote == clientPub }, lan.ListenerConfig{
+	lis := lan.NewListener(tcp, h.LANKeys, lan.ListenerConfig{
 		HandshakeDeadline: time.Duration(cfg.Limits.LANHandshakeDeadline),
 		MaxUnauth:         cfg.Limits.UnauthLANTotal,
 		MaxUnauthPerIP:    cfg.Limits.UnauthLANPerIP,
@@ -604,7 +559,7 @@ func startLAN(ctx context.Context, h *host.Host, cfg *config.Config, appKey [32]
 			go h.ServeConn(lanCtx, s)
 		}
 	}()
-	responder := lan.NewResponder(d.LAN.Reveal(), uint16(cfg.LAN.Port), udp, time.Now)
+	responder := lan.NewResponder(h.LANKeys, uint16(cfg.LAN.Port), udp, time.Now)
 	go responder.Serve(lanCtx)
 	return &lanRoute{udp: udp, tcp: tcp, cancel: cancel}, nil
 }

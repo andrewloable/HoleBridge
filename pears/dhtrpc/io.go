@@ -108,6 +108,12 @@ func (io *IO) Request(ctx context.Context, to *net.UDPAddr, req Request) (*Respo
 // gets no reply within its wait, before the request is sent again or fails, as upstream's oncycle is. It
 // runs on the requesting goroutine.
 func (io *IO) requestRetry(ctx context.Context, to *net.UDPAddr, req Request, retries int, cycle func()) (*Response, error) {
+	return io.requestFrom(ctx, io.conn, to, req, retries, cycle)
+}
+
+// requestFrom is requestRetry with the request written to conn. The reply is still the one that arrives on the IO's own
+// conn: the probe of an open port (Node.probePort) sends from a socket that the answer must not come back to.
+func (io *IO) requestFrom(ctx context.Context, conn PacketConn, to *net.UDPAddr, req Request, retries int, cycle func()) (*Response, error) {
 	if to.IP.To4() == nil {
 		return nil, errNotIPv4
 	}
@@ -121,7 +127,7 @@ func (io *IO) requestRetry(ctx context.Context, to *net.UDPAddr, req Request, re
 	req.To = toAddr(to)
 	pkt := EncodeRequest(req)
 	for sent := 1; ; sent++ {
-		io.conn.WriteTo(pkt, to) // a failed send is left to the retries, as upstream does
+		conn.WriteTo(pkt, to) // a failed send is left to the retries, as upstream does
 		timer := time.NewTimer(requestWait)
 		select {
 		case resp := <-p.answer:

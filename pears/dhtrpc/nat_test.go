@@ -2,6 +2,7 @@ package dhtrpc
 
 import (
 	"context"
+	"encoding/binary"
 	"net"
 	"slices"
 	"testing"
@@ -211,5 +212,79 @@ func TestNewWithoutPeersStaysEphemeral(t *testing.T) {
 	}
 	if n.selfID() != nil {
 		t.Error("node with no peers became persistent, want ephemeral")
+	}
+}
+
+// restrictedBoot runs a bootstrap node as it looks from behind a NAT that lets in only what answers a packet of ours
+// (HoleBridge-85m.5.36). A PING_NAT that names a port it was not sent from gets no answer, since the NAT would drop it.
+// The node also pings whoever asks it for nodes, as a node with us in its table does, and that the NAT lets in.
+func restrictedBoot(t *testing.T) (addr string, pinged <-chan struct{}) {
+	t.Helper()
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := conn.LocalAddr().(*net.UDPAddr)
+	got := make(chan struct{}, 16)
+	up := make(chan struct{})
+	var io *IO
+	io = NewIO(conn, func(req *Request, from *net.UDPAddr) *Response {
+		<-up
+		if req.Command == cmdPingNAT && int(binary.LittleEndian.Uint16(req.Value)) != from.Port {
+			return nil
+		}
+		if req.Command == cmdFindNode {
+			go func() {
+				if _, err := io.Request(context.Background(), from, Request{Internal: true, Command: cmdPing}); err == nil {
+					got <- struct{}{}
+				}
+			}()
+		}
+		return &Response{ID: peerID(self)}
+	})
+	close(up)
+	t.Cleanup(func() { io.Close() })
+	return self.String(), got
+}
+
+// A node behind a port-preserving NAT that blocks unasked packets stays firewalled and ephemeral, although requests of
+// the nodes it has contacted do reach it. Reporting an open port would make a host skip the hole punch it needs.
+func TestRestrictedNATStaysFirewalled(t *testing.T) {
+	boot, pinged := restrictedBoot(t)
+	notEphemeral := false
+	n := newNode(t, Config{Bootstrap: []string{boot}, Ephemeral: &notEphemeral})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := n.Ready(ctx); err != nil {
+		t.Fatalf("Ready: %v", err)
+	}
+	select {
+	case <-pinged:
+	case <-ctx.Done():
+		t.Fatal("the bootstrap node's ping did not reach the node, so this test shows nothing")
+	}
+	info := natOf(t, n)
+	if want := nodeAddr(t, n).Port; info.Host != "127.0.0.1" || info.Port != want {
+		t.Fatalf("NAT = %s:%d, want 127.0.0.1:%d", info.Host, info.Port, want)
+	}
+	if !info.Firewalled {
+		t.Error("Firewalled = false, want true: only a node we had contacted reached our port")
+	}
+	if n.selfID() != nil {
+		t.Error("the node became persistent, want ephemeral")
+	}
+}
+
+// An ephemeral node whose port is open, as a relay on a server is, reports that it is not firewalled once it is ready.
+func TestOpenPortIsNotFirewalled(t *testing.T) {
+	tn := startTestnet(t, 3)
+	n := newNode(t, Config{Bootstrap: tn.Bootstrap})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := n.Ready(ctx); err != nil {
+		t.Fatalf("Ready: %v", err)
+	}
+	if info := natOf(t, n); info.Firewalled {
+		t.Errorf("Firewalled = true, want false (NAT %s:%d)", info.Host, info.Port)
 	}
 }

@@ -82,6 +82,14 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 
 **Fix:** Use the same network, not a guest network with client isolation.
 
+## HB-IDENTITY-CHANGED
+
+**Problem:** the server did not prove that it is the one this app used before
+
+**Cause:** HoleBridge was installed again or moved to another machine without its identity.key, or somebody else is pretending to be the server.
+
+**Fix:** Run holebridge key on the server and compare the server identity it prints with the one the app shows. Trust the new server only when they are the same.
+
 ## HB-IPC-DESYNC
 
 **Problem:** a malformed frame arrived on the worklet's stdout
@@ -90,11 +98,19 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 
 **Fix:** The app restarts its engine on its own. If this keeps happening, report it with this code.
 
+## HB-KEY-EXISTS
+
+**Problem:** a key with this name exists already
+
+**Cause:** Each scoped key needs a name of its own, and holebridge key add never replaces one.
+
+**Fix:** Pick another name, or remove the old key first with holebridge key rm.
+
 ## HB-KEY-INVALID
 
 **Problem:** the key is not valid
 
-**Cause:** A key is 9 symbols from 0 to 9 and A to Z, except U. Case, dashes and spaces do not matter.
+**Cause:** A key is 9 symbols from 0 to 9 and A to Z, except U, or 18 for a strong key. Case, dashes and spaces do not matter.
 
 **Fix:** Type the key shown by holebridge key on the host, or scan its QR code.
 
@@ -118,7 +134,7 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 
 **Problem:** the app could not reach the host
 
-**Cause:** No host answered for this key. The host may be off, the key may be mistyped or from another deployment, or the network may block the connection.
+**Cause:** No host answered for this key. The host may be off, the key may be mistyped, from another deployment, replaced, removed or expired, or the network may block the connection.
 
 **Fix:** Check that the host is running and that the key is right. The app keeps trying on its own.
 
@@ -129,6 +145,22 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 **Cause:** holebridge status reads the control socket of a running host or relay in this config directory. No socket answers, so none is running here.
 
 **Fix:** Start one with holebridge host or holebridge relay, or pass --config for the directory of the one that runs.
+
+## HB-PIN-REQUIRED
+
+**Problem:** the server wants a PIN for this key
+
+**Cause:** The host's owner set a PIN for the key. The QR code and the link do not carry it.
+
+**Fix:** Ask the host's owner for the PIN and type it in the app.
+
+## HB-PIN-WRONG
+
+**Problem:** the server refused the PIN
+
+**Cause:** The PIN is wrong or was changed. After 5 wrong PINs in a row the host looks at only one PIN a minute for that key, and then it refuses the right one too.
+
+**Fix:** Check the PIN with the host's owner. If the app names a wait, try again after it.
 
 ## HB-RELAY-KEY-MISSING
 
@@ -154,6 +186,22 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 
 **Fix:** Put the same relay key in host.json (relay) and in the app under Settings, Relay.
 
+## HB-SERVICE-EXISTS
+
+**Problem:** this host already has a service with that name
+
+**Cause:** Each service of a host has its own name, and service add never changes a service that is already there.
+
+**Fix:** Pick another name, or remove the old service first with holebridge service rm.
+
+## HB-STORE-UNAVAILABLE
+
+**Problem:** the app could not open this device's password store
+
+**Cause:** Host keys are kept only in the system's password store. It is locked, or on Linux it is not installed.
+
+**Fix:** Unlock it and choose Retry. On Linux, install GNOME Keyring or KWallet first.
+
 ## HB-TARGET-REFUSED
 
 **Problem:** the service refused the connection
@@ -177,6 +225,14 @@ Generated from spec/errors.json by go generate ./internal/errs. Do not edit by h
 **Cause:** A UDP datagram must fit in one encrypted packet. Larger ones are dropped, because HoleBridge does not split them.
 
 **Fix:** Make the application send smaller UDP packets.
+
+## HB-UNKNOWN-KEY
+
+**Problem:** this host has no key with that name
+
+**Cause:** The name is misspelled, or the key was removed.
+
+**Fix:** Run holebridge key ls on the host to see the names.
 
 ## HB-UNKNOWN-SERVICE
 

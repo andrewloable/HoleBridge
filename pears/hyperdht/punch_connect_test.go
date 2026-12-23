@@ -128,7 +128,7 @@ func TestDHTPunchSocketSendsAndReceivesPunches(t *testing.T) {
 		t.Errorf("punch socket Local = %v, want the node's address %v", local, ownA)
 	}
 	var lan []Address
-	callStub(t, "localAddresses", func() { lan = localAddresses(sa) })
+	callStub(t, "localAddresses", func() { lan = localAddresses(sa.Local()) })
 	if len(lan) != 1 || lan[0] != ownA {
 		t.Errorf("local addresses of the punch socket = %v, want just %v on loopback", lan, ownA)
 	}

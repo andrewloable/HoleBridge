@@ -12,7 +12,7 @@ app, but the network behind it is peer-to-peer ([VPN mode](#vpn-mode-android-and
 
 | Term | Meaning |
 |---|---|
-| **Host** | The Go program on the machine that has the services: a server, a NAS, a desktop. |
+| **Host** | The Go program on the machine that has the services: a home server, a NAS or a desktop running Linux, Windows or macOS. Never a phone or a TV ([decisions](decisions.md) D41). |
 | **Service** | A named TCP or UDP endpoint the host forwards to, e.g. `web` → `127.0.0.1:8080`. The target can be any address the host can reach, including another machine on its LAN. |
 | **Key** | 9 characters, e.g. `7KQ-M4X-9TR`: the user's half. Everything else is derived from it together with the deployment's application key ([security.md](security.md#the-application-key)). |
 | **App** | The Flutter client on a TV, phone or desktop. It connects to a host and makes its services usable on that device. |
@@ -73,8 +73,8 @@ Three codebases plus a library, and one optional server ([decisions](decisions.m
    reach the services by name ([VPN mode](#vpn-mode-android-and-ios)). Targets: Android phones,
    Android TV and Google TV, iOS, macOS, Windows, Linux.
 4. **Relay: the same Go binary,** `holebridge relay`, running pears-go's blind-relay server. One
-   download serves as host or relay. It is optional; HoleBridge ships no relay address and no
-   default relay ([Relay route](#relay-route)).
+   download serves as host or relay. It is optional and not offered in the first release;
+   HoleBridge ships no relay address and no default relay ([Relay route](#relay-route)).
 
 ### One protocol, two implementations
 
@@ -134,7 +134,7 @@ The app engine calls `hyperdht` directly (D34); pears-go implements the same on 
 |---|---|---|---|
 | **LAN** | App and host on the same network | TCP straight to the host, Noise on top | A signed UDP probe the host answers |
 | **Direct** | Different networks, punchable NATs | UDX over a hole-punched UDP path | HyperDHT lookup of the host public key |
-| **Relay** | Both sides behind randomizing NATs, e.g. both on mobile data | Through the owner's relay, still end-to-end encrypted | Each side's relay policy offers the relay when that side's NAT randomizes; the app engine also retries once through it after a failed punch. A relay must be set on both sides |
+| **Relay** | No hole punch possible, e.g. a phone on mobile data and a home server behind carrier NAT | Through the owner's relay, still end-to-end encrypted | Each side's relay policy offers the relay when that side's NAT randomizes; the app engine also retries once through it after a failed punch. A relay must be set on both sides |
 
 Every route carries the **same session**: Noise authenticated by the same key pairs, then the same
 Protomux channel and protocol. Only the carrier differs.
@@ -169,8 +169,8 @@ Protomux channel and protocol. Only the carrier differs.
   reports it at 60 s.
 - **Version mismatch.** Waiting does not change a protocol version, so `HB-VERSION-MISMATCH` is not
   retried on a timer. The state stays "can't reach" with that code. An address change still starts a
-  fresh search. The manager has no retry-now call, so the sessions layer must start a new manager for
-  the host to try again, unless the owner adds one.
+  fresh search, and so does the user: opening the host again sends a new connect, and the sessions layer
+  starts a new manager for it. The manager itself has no retry-now call.
 - **Address change with a live session.** The search runs as usual, LAN first. A LAN host that is found
   replaces the live session, whatever its route. With no LAN host, a live direct or relay session is
   kept and no DHT dial starts, since a fresh dial would replace a healthy session (for example after an
@@ -239,7 +239,7 @@ D36). Both ends are the HoleBridge app: the app engine on each side, no host inv
 2. **Find.** `dht.connect(hostPublicKey, { keyPair: clientKeyPair })` looks up the host's
    announcement on the DHT.
 3. **Admit.** The host engine's server `firewall` rejects every remote public key except the
-   client key pair's (and, from M4, other admitted keys). A peer without the key never gets a
+   client key pair's. Each scoped key has a server and a client key pair of its own. A peer without the key never gets a
    session.
 4. **Punch and encrypt.** HyperDHT hole-punches a UDP path and runs the Noise handshake. Because
    the host listens under the key-derived host key pair, completing the handshake proves to the
@@ -260,8 +260,9 @@ the name up in its own configuration. No name, no connection.
 When the app and host share a network, the DHT route is the wrong one. It needs the internet, it
 adds latency and caps throughput below the LAN's. Two peers behind the same router can also fail
 to reach each other through it: punching back into your own public address depends on router
-hairpinning, which many routers lack. HyperDHT tries local addresses first when both sides share a
-public IP; how often that succeeds is measured in M1. Either way, the same network is the most
+hairpinning, which many routers lack. So the host names its private addresses to the clients it admits, and a
+client that shares its public IP tries the nearest one while it punches. That is how a phone on a separate network
+at home, such as a guest network whose router lets it through, gets a direct route. The same network is the most
 common HoleBridge case, the TV in the living room and the server in the closet, so the LAN route is
 part of the MVP and works with no internet at all.
 
@@ -282,6 +283,9 @@ chosen in M1, configurable). The app sends it a probe:
   - **Known ceiling:** the cache lives in memory, so after a host restart a probe captured in the
     last 24 h can be answered once more. The only effect is revealing that a host is present.
 - **The host answers; it never advertises.** No broadcasts, no mDNS announcements.
+- **Several keys, one pair of ports.** A host with [scoped keys](cli.md#scoped-keys) checks a probe against each key's
+  probe key and answers under the one that signed it. On the TCP port, the app's first Noise message decrypts under the
+  host key it was made for and no other, so that is how the host finds the key.
 
 **Probe and reply bytes.** The vectors are committed in `spec/vectors/lan-probe.json`, generated by
 `spec/gen/lan-probe.js`. Integers are little-endian. The MAC is BLAKE2b-256 keyed with the LAN probe
@@ -326,8 +330,10 @@ The LAN responder and listener can be turned off in `host.json` for hosts on unt
 
 ### Relay route
 
-When **both** ends sit behind randomizing NATs, as with a phone on mobile data and a host on carrier
-NAT, hole punching does not work at all: HyperDHT aborts with `HOLEPUNCH_DOUBLE_RANDOMIZED_NATS`
+Built and tested, but not offered in the first release ([decisions](decisions.md) D42).
+
+When **both** ends sit behind randomizing NATs, as with a phone on mobile data and a home server whose
+internet line is behind carrier NAT, hole punching does not work at all: HyperDHT aborts with `HOLEPUNCH_DOUBLE_RANDOMIZED_NATS`
 without trying. When one end randomizes, punching is probabilistic and slow; in field measurements
 from a phone hotspot, a third of cold starts never formed a connection. IPv6 does not help: HyperDHT
 exchanges IPv4 addresses only. A relay is the only fix.
@@ -360,8 +366,9 @@ policy once per dial, with no argument, and never retries a dial. So the engine 
 relay forced when its first dial fails with `HOLEPUNCH_ABORTED`, `HOLEPUNCH_DOUBLE_RANDOMIZED_NATS`,
 `CANNOT_HOLEPUNCH` or `REMOTE_NOT_HOLEPUNCHABLE`, and that first dial offered no relay. The retry runs
 inside the same 60 s search. The host only answers dials, so it cannot retry. A connection that can
-work directly stays direct. Real networks still have to confirm the fallback between one randomizing
-and one consistent NAT: the real-network checklist and the M1 relay spike are to confirm it.
+work directly stays direct. The NAT lab (`interop/natlab/run.sh`) shows the fallback between one
+randomizing and one consistent NAT, in both directions, on simulated networks; the real-network
+checklist is to confirm it on real ones.
 
 **How the app knows a session is relayed.** HyperDHT does not say on a connection whether a relay
 carried it, but the host does: its accepted connection reports whether a relay pairing claimed the
@@ -372,6 +379,12 @@ for one that does not, so the route badge reads Relay on a relayed session. The 
 relay carried this session: the app never learns the relay's address. A host older than the bit never
 sets it, so a relayed session to such a host still reads Direct; `holebridge status` on the host
 lists the route it knows.
+
+**From the relay to the direct path.** Hole punching goes on while a relay already carries the session.
+When a punch gets through, the app moves the session to the direct path and the host follows: the same
+stream goes on, and each side lets go of the relay once nothing more is on its way through it. This saves
+traffic on the relay. The app keeps showing Relay for that session, and so does `holebridge status`,
+because the handshake said how the session *started*. The next session shows its own route.
 
 **What the relay sees:** IP addresses, connection times and volumes, never content. It never logs
 the relay key, and logs how many pairings it matched every 10 minutes, so an owner can spot use
@@ -411,7 +424,7 @@ Nothing else about the target is sent: not its address, not its hostname. The ha
 replaces the app's cached list for that host.
 
 Optional fields are added behind `flags` bits, so a new feature does not bump `version`: stream
-resume (MVP), PIN (M4) and the host identity proof (M4) all arrive this way. A bit that adds bytes to a
+resume, the PIN and the host identity proof all arrive this way. A bit that adds bytes to a
 field an older peer already reads is sent only to a peer whose handshake set that bit too, since an older
 peer rejects trailing bytes and would fail the whole handshake (the discovery port bit, under Flags below).
 A side that sees a different `version` closes the channel and reports, e.g., "This host speaks protocol v2 and this app
@@ -474,7 +487,7 @@ listed:
 
 | Message | Fields and types |
 |---|---|
-| handshake | `version` uint; `flags` uint; `services` array of service; `lan` (only when flag bit 1 is set): `addresses` array of string (IPv4), `port` uint, and `discoveryPort` uint after `port` only when flag bit 5 is set too |
+| handshake | `version` uint; `flags` uint; `services` array of service; `lan` (only when flag bit 1 is set): `addresses` array of string (IPv4), `port` uint, and `discoveryPort` uint after `port` only when flag bit 5 is set too; then, from the host only and when flag bit 4 is set, `identity` fixed 32 bytes and `proof` fixed 64 bytes |
 | service | `name` string; `kind` uint (0 `unknown`, 1 `https`, 2 `http`, 3 `tcp`, 4 `udp`); `port` uint; `origins` array of string |
 | 0 `open` | `stream` uint; `service` string; `window` uint |
 | 1 `opened` | `stream` uint; `window` uint; `token` fixed 16 bytes (zeros when resume is off) |
@@ -487,6 +500,8 @@ listed:
 | 8 `services` | `services` array of service |
 | 9 `flow` | `flow` uint; `service` string; `payload` buffer |
 | 10 `datagram` | `flow` uint; `payload` buffer |
+| 11 `pin` | `pin` string (app to host) |
+| 12 `pinRefused` | `wait` uint: the seconds until the host looks at another PIN (host to app) |
 | unordered datagram (UDX message, not a channel message) | `flow` uint; `payload` buffer |
 
 - **Flags:** bit 0 (value 1) stream resume; bit 1 (2) `lan` present; bit 2 (4) unordered datagrams
@@ -498,8 +513,13 @@ listed:
   handshake set bit 6 ([decisions](decisions.md) D39); it never sets it on the LAN route. Bit 6 adds no
   bytes to any field, so it changes no layout. Stream resume is on for a session only when both
   handshakes set bit 0: the app sets it in every handshake, and with a host that does not, the session
-  runs without resume and a drop closes its streams at once. Bits 3 (PIN) and 4 (host identity proof)
-  are reserved for M4.
+  runs without resume and a drop closes its streams at once. Bit 4 (16) is the host
+  identity proof: the app sets it to say it checks one, with no bytes, and the host then sets it too and ends its
+  handshake with its Ed25519 identity key and its signature over `holebridge identity v1` and the session's 64-byte Noise
+  handshake hash ([identity](security.md#the-hosts-identity)). Bit 3 (8) is the PIN: the app sets it to say it can
+  send one, and the host sets it when the key wants one. The host's `services` is then empty, the app sends message
+  11, and the host answers a right PIN with message 8 and a wrong one with message 12. Until then any other message
+  ends the session ([PIN](security.md#the-pin-of-a-key)). Bit 3 adds no bytes.
 - **`received`** is the total number of payload bytes received on the stream so far. **`limit`**
   is `received` plus the sender's free window: the highest offset the other side may send up to.
 - The app's handshake carries an empty `services` list and no `lan`.
@@ -538,7 +558,11 @@ uses flows, not streams.
   `unordered` codec in JavaScript: 1144 + 12 = 1156 on the wire). The limit holds for every flow id, so it
   is set for the widest one. The limit is the same on every route.
 - **Lifetime.** A flow closes on each side after 60 s with no datagram either way. A service's `idle`
-  setting overrides this. There is no close message: either side simply forgets the flow.
+  setting overrides this. There is no close message: either side simply forgets the flow. The host can
+  forget it first, when datagrams were lost or the service's `idle` is shorter. So after 5 s with
+  neither a flow message sent nor a reply received, the app sends the next datagram as a flow message
+  with the same id. A host that still has the flow takes it as a plain datagram; one that does not opens
+  the flow again.
 - **Reconnects.** Flows are not resumed. The app keeps its local UDP port; after a new session, the
   next datagram from a source opens a fresh flow. Datagrams in flight during the switch are lost,
   as on any UDP path.
@@ -637,6 +661,7 @@ in `host.json`, tuned during M2:
 | UDP flow idle | 60 s, or the service's `idle` | Mirrors common NAT UDP timeouts |
 | Held datagrams per UDP port while the host has no session (app, `lib/hold.js`) | 256 datagrams and 256 KiB; an empty datagram counts as one byte; an entry older than 10 s is dropped | A datagram that arrives with no session waits for the next one. A port bound to 0.0.0.0 takes datagrams from the LAN, so the wait is capped: a datagram past a cap is dropped |
 | Origins per service sent to the app (engine, `lib/ipc.js`) | 16 origins, 300 bytes each | The host controls its handshake, and the app keeps the list in secure storage. An origin over the size is left out, and so is every origin past the 16th |
+| Scoped keys per host | 16 | Each is a DHT server, and one more key to try on every LAN probe and connection |
 | Services per host (`host.json` and the app, `lib/engine.js`) | 64 | Each service makes the app bind a local listener and keep its port hint and origins in secure storage. `host.json` refuses more with HB-CONFIG-INVALID; the app drops a handshake entry whose name fails the rule in [Service names](cli.md#service-names) and keeps the first 64 valid ones, logging HB-LIMIT-REACHED once per host |
 | VPN front (`lib/vpn-front.js`): control connections | 1024 in total; 256 UDP flows per UDP ASSOCIATE and 4096 in total; 256 DNS queries in flight; 10 s for the greeting and the request; 64 KiB sent before a CONNECT's stream opens | The network stack opens one association per device UDP flow, each with its own relay socket. Past a limit a connection is closed at once, or a datagram is dropped with no reply, and the code is logged once per association (HB-UDP-TOO-LARGE for size, HB-LIMIT-REACHED for the caps) or, for the control cap, once per front, again only after a control connection has closed and at least a minute has passed; and the front writes at most one line per code in each minute, over all its associations. No line holds an address or payload. A DNS query past the in-flight cap, or a datagram that would open a flow past the total cap, is dropped with no reply. A connection that sends more than 64 KiB before its CONNECT's stream opens is closed. A DNS query is held to 2048 bytes and a DNS reply to 1490 bytes instead of `maxDatagram`, since DNS does not ride the tunnel. The UDP layer (udx-native) delivers at most 2048 bytes per datagram, the 10-byte SOCKS header included, so a DNS query over 2038 bytes arrives truncated and is not supported; real queries are far smaller. The network stack reads at most 1500 bytes per datagram from the relay, the 10-byte SOCKS header included, so a DNS reply over 1490 bytes is dropped with no reply and not logged |
 | Max datagram (`maxDatagram`) | 1144 bytes (the 1156-byte unordered message measured in M1, [spike-m1](spike-m1.md#unordered-datagrams), less the 12-byte frame header at the widest flow id) | The largest payload that fits one unordered message after the frame header; larger datagrams are dropped and counted |
@@ -766,6 +791,8 @@ tunnel to one host's named services, not a mesh.
   address too. Any port on a service's address reaches that service's target. A service keeps its
   address each time VPN mode turns on; a new service gets the lowest free one from 198.18.0.2 up
   (198.18.0.1 is the DNS address).
+- **Several hosts.** VPN mode connects every host the app has. A host's names work from the moment the app has
+  reached it once since the engine started, so a host that is off does not hold up the others.
 - **DNS.** The app answers queries for its names and forwards every other query, unread and
   unlogged, to the network's normal DNS. The DNS server address is 198.18.0.1, port 53; its queries
   reach the app's one local SOCKS5 front as UDP ASSOCIATE datagrams. iOS sends it only the matching
@@ -786,10 +813,15 @@ tunnel to one host's named services, not a mesh.
   reach it through a keychain group shared with the app. While VPN mode is on, only the extension
   holds sessions, and the Flutter app shows its status through the system's app-to-extension
   messages.
-- **In the app.** **Copy address** copies the name (`ssh.living-room.internal`), and **Open**
-  loads the service by name, so each web service has its own origin. A service opened by a
+- **In other apps.** **Copy address** copies the name (`ssh.living-room.internal`). In another app,
+  such as the phone's own browser, each web service then has its own origin. A service opened by a
   hostname in its `origins` also presents its real certificate, and name-based virtual hosts and
   OAuth redirects work.
+- **HoleBridge's own browser stays outside the VPN (Android).** The `VpnService` leaves out the app
+  itself, so that the engine's own traffic does not loop into the tunnel. The names do not resolve
+  inside the app, so **Open** in the [in-app browser](#the-in-app-browser) uses the service's
+  127.0.0.1 listener, with VPN mode on as well as off. On a device with no usable WebView, **Open**
+  hands the name to the system browser.
 - **Costs.** It takes the device's one VPN slot: another VPN app, WARP included, cannot run at the
   same time. The VPN icon shows, and the user approves it once. Google Play needs a `VpnService`
   declaration (decisions Q9), and Apple publishes VPN apps only from developers enrolled as an
@@ -887,13 +919,15 @@ services share one loopback address:
   - absolute subresource, XHR and WebSocket URLs to unlisted origins;
   - `Secure` cookies or secure-context APIs on plain `http`.
 
-  On phones and TVs, [VPN mode](#vpn-mode-android-and-ios) removes most of these by giving each
-  service its own name and, with `origins`, its real hostname.
+  On phones and TVs, [VPN mode](#vpn-mode-android-and-ios) removes most of these for every other app,
+  such as the phone's own browser, by giving each service its own name and, with `origins`, its real
+  hostname. The in-app browser keeps these limits, because it stays on 127.0.0.1.
 - **Android TV.** A D-pad cursor mode. The pointer starts in the middle of the page. An arrow
   moves it, and it speeds up while the key is held, from 200 px/s to 1200 px/s over 1.5 s;
   releasing the key stops it. OK (or Enter) taps once per press, at the pointer. Up and down
-  move the pointer for the first 0.5 s of a hold; a longer hold scrolls the page at 600 px/s
-  instead, and the pointer stays put, so crossing the page vertically takes several presses.
+  move the pointer for the first 0.5 s of a hold; a longer hold scrolls what is under the pointer
+  (the page, or a scrolling panel in it) at 600 px/s instead, and the pointer stays put, so
+  crossing the page vertically takes several presses.
   Left and right never scroll. While the cursor is on, the arrows do not move the focus between
   controls, and Back leaves the browser as usual. Web service tiles also offer **Use the native
   app**, which copies the address for the service's own TV app.
@@ -926,21 +960,31 @@ target.
 | Platform | Notes |
 |---|---|
 | Android phones | Android 10+ (flutter_pear_bare `minSdk` 29). **VPN mode** runs as a `VpnService`, the foreground service that keeps the app running ([VPN mode](#vpn-mode-android-and-ios)). The app drives the worklet's lifecycle itself through `BareWorklet` (it does not use flutter_pear's `Pear` class), so the worklet is not suspended while VPN mode is on. If Play rejects the `VpnService` declaration, VPN mode ships only in the APK from GitHub Releases. |
-| Android TV, Google TV | Same APK. D-pad focus navigation, a leanback launcher entry, and the browser's cursor mode. Android 10+ only: older TVs, including Fire TV on Fire OS 7 (Android 9), are out. No camera: a host is added from a phone over the LAN ([handoff](#adding-a-host-to-a-tv-handoff)). After that, other hosts of the same deployment can be typed in three groups of three. VPN mode as on phones, so TV apps such as Jellyfin's reach services by name; M1 checks the VPN approval on a TV box. |
-| iOS | iOS suspends a backgrounded app's networking. VPN mode (M5) runs in a packet tunnel extension; until then, or if it cannot fit, the tunnel works while the app is on screen, and the in-app browser covers web services: it keeps the app, and so the tunnel, in the foreground, where the system browser would send it to the background. The M1 spike decides whether the engine and the network stack fit in the extension (pass rule in the [design](designs/p2p-tunnel-mvp.md)). LAN probes need the local network permission prompt. flutter_pear_bare on iOS is simulator-validated so far; real-device validation starts in M1. |
+| Android TV, Google TV | Same APK. D-pad focus navigation with a thick ring on the focused control, a leanback launcher entry, and the browser's cursor mode. Android 10+ only: older TVs, including Fire TV on Fire OS 7 (Android 9), are out. No camera: a host is added from a phone over the LAN ([handoff](#adding-a-host-to-a-tv-handoff)). After that, other hosts of the same deployment can be typed in three groups of three. VPN mode as on phones, so TV apps such as Jellyfin's reach services by name; M1 checks the VPN approval on a TV box. |
+| iOS | iOS suspends a backgrounded app's networking. VPN mode (M5) runs in a packet tunnel extension; until then, or if it cannot fit, the tunnel works while the app is on screen, and the in-app browser covers web services: it keeps the app, and so the tunnel, in the foreground, where the system browser would send it to the background. The M1 spike decides whether the engine and the network stack fit in the extension (pass rule in the [design](designs/p2p-tunnel-mvp.md)). LAN probes need the local network permission: iOS asks for it at the first probe, so the app gives the reason on its own screen before the first host is added. flutter_pear_bare on iOS is simulator-validated so far; real-device validation starts in M1. |
 | macOS, Windows | flutter_pear_bare runs `bare` as a subprocess. On macOS the in-app browser uses WKWebView, the app sandbox is off, so the subprocess can run, and LAN probes need `NSLocalNetworkUsageDescription`. Windows opens web services in the system browser until WebView2 is decided (decisions D40, Q15). |
 | Linux desktop | As above, but Flutter has no first-party WebView, so **Open** uses the system browser ([fallback](#the-in-app-browser)). |
 | Apple TV | Not planned: Flutter has no official tvOS support. |
 
 **Desktop shell (macOS, Windows, Linux).** The tray icon uses tray_manager 0.5.3: the menu bar on macOS,
-the system tray on Windows and the panel on Linux. Close to tray needs a window plugin and Start at login
-needs a launch-at-login package. Neither package is approved yet, so the app does not start the shell.
+the system tray on Windows and the panel on Linux. Close to tray uses window_manager 0.7.2 and Start at login
+uses launch_at_startup 0.6.0. Both rest on nativeapi 0.6.3, a C++ library that the app's build compiles, on
+desktop only. The app takes over the close button only after the tray icon is there, because nothing else could
+bring a hidden window back: where the tray fails, closing the window ends the app. One app runs at a time: a
+second start shows the first one's window and ends.
+
+**Installers** (`packaging/desktop/`, built by `.github/workflows/app-release.yml`): a dmg for Apple silicon, an
+msi for Windows x64 and a deb for Linux x64. The engine's native addons are built for one processor type, the one
+of the machine that builds the app, and flutter_pear_bare has no Linux or Windows arm64 build.
+
+A Linux build needs the development files of GTK 3, X11, Xi and `libayatana-appindicator3` (or
+`libappindicator3`).
 
 ## State, status and logs
 
 - **Host:** `host.json` ([cli.md](cli.md#hostjson)) plus a state file of detected service kinds.
-  One Go process per host; one DHT server per key (one in the MVP; scoped keys in M4 add more
-  servers to the same DHT node).
+  One Go process per host, and one DHT node with one server per key: the host key, and each scoped key
+  ([decisions](decisions.md) D44).
 - **Status (M3):** a local control socket (a Unix socket in the config directory, a named pipe on
   Windows) answers `holebridge status`: services, sessions and their routes, streams, bytes, NAT
   type. The socket serves only while the config directory is owned by the user and has mode `0700`

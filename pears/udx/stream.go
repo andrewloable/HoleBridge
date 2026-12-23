@@ -110,6 +110,8 @@ type Stream struct {
 
 	// firewall is the hook for the packets that arrive while the stream is not connected (SetFirewall).
 	firewall func(from *net.UDPAddr) bool
+	// strays is the hook for the packets that reach a connected stream from an address other than its peer (WatchStrays).
+	strays func(from *net.UDPAddr)
 
 	// The route of the stream and a remote change (ChangeRemote). ch is the route the stream's socket delivers its
 	// packets to. aliased lists the sockets that still route to ch for the packets of the old path. changed is open
@@ -118,6 +120,11 @@ type Stream struct {
 	aliased   []*Socket
 	changed   chan struct{}
 	changeSeq uint32
+	// peerMoved is open while the peer may still need the old path (PeerMoved). peerSeq is the seq of the first packet
+	// that came on the new one, once peerSeen is set.
+	peerMoved chan struct{}
+	peerSeen  bool
+	peerSeq   uint32
 }
 
 // rxPkt is a packet received above rcvNxt.
@@ -328,6 +335,7 @@ func (st *Stream) handle(pk Packet) {
 	case h.Type&(FlagData|FlagEnd) != 0:
 		st.onData(h.Seq, h.Type, pk.Payload)
 	}
+	st.checkPeerMoved(pk)
 	st.cond.Broadcast()
 }
 

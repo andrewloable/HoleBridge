@@ -32,7 +32,7 @@ docker run -d --name holebridge --restart unless-stopped --network host \
 Host networking lets the LAN route and the targets on the host's network work as on bare metal, and the
 restart policy brings the host back after a reboot. On Docker Desktop for macOS and Windows, host
 networking does not behave this way: run the installed binary there instead. The `/config` volume holds
-`host.json` and `app.key`, so keep it across upgrades. Keep the command without `-t` or `-it`, so the key
+`host.json`, `app.key` and `identity.key`, so keep it across upgrades. Keep the command without `-t` or `-it`, so the key
 never reaches `docker logs` ([Keys and the banner](#keys-and-the-banner)). More, including building the
 image yourself, is in [cli.md, install](cli.md#install). For docker compose, beside Jellyfin or on its own,
 see the [compose examples](../packaging/compose/README.md).
@@ -97,8 +97,8 @@ the process.
 ## Upgrading
 
 Run the install command again, or pull the new image and start the container again with the same
-command. The install keeps `app.key`, and the Docker volume keeps `host.json` and `app.key`. Check the
-version:
+command. The install keeps `host.json`, `app.key` and `identity.key`, and so does the Docker volume. Check
+the version:
 
 ```sh
 holebridge --version
@@ -234,25 +234,26 @@ If the macOS application firewall is on, allow `holebridge` to accept incoming c
 
 ## Keys and the banner
 
-The host has two secrets in its config directory: `host.json` holds the host key, and `app.key` holds
-the application key ([security.md](security.md#the-key)). Neither is in a unit, a plist, a command line
+The host has three secrets in its config directory: `host.json` holds the host key, `app.key` holds
+the application key ([security.md](security.md#the-key)), and `identity.key` proves to the apps that it is the
+same server as before ([server identity](cli.md#server-identity)). None of them is in a unit, a plist, a command line
 or the environment. Protect the directory: it must be mode 0700 and owned by the service user, and
 the host refuses to start otherwise.
 
 When the host starts in a terminal, it prints a banner with the key, a QR code and a link. The link
 carries the application key too, so the banner prints that key block only when stdout is a terminal.
-When stdout is not a terminal, the banner prints its Hosting, LAN, Internet and Relay lines and a line
+When stdout is not a terminal, the banner prints its Hosting, LAN and Internet lines and a line
 that says the key is not shown, so the key never reaches the journal. Under both units, stdout goes to
 a log: the journal under systemd, and `/var/log/holebridge.log` under launchd, where the plist sets
 `StandardOutPath` and `StandardErrorPath` to that file. So the log holds the banner's Hosting, LAN,
-Internet and Relay lines and the line that says the key is not shown, and never the key block. Use
+and Internet lines and the line that says the key is not shown, and never the key block. Use
 `holebridge key` as in the steps above to get the same QR code and link on your terminal, and
 `holebridge app-key` to print the application key by itself.
 
 The host's log goes to the journal (Linux) or `/var/log/holebridge.log` (macOS). The host must never
 log a key ([security.md](security.md#rules-for-implementers)).
 
-Treat the QR code, the link and `app.key` as secrets: share them only with people you trust
+Never share `identity.key`. Treat the QR code, the link and `app.key` as secrets: share them only with people you trust
 ([security.md](security.md#the-key)).
 
 ## Troubleshooting

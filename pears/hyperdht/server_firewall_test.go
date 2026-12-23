@@ -3,6 +3,7 @@ package hyperdht
 import (
 	"context"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -168,6 +169,81 @@ func TestFirstPacketClaimsStreamOfOpenReply(t *testing.T) {
 		}
 		ac.Close()
 	case <-time.After(15 * time.Second):
+		t.Fatal("the server did not accept the connection")
+	}
+	client.Close()
+}
+
+// A punched stream is claimed by the client's first UDX packet too, not by a holepunch datagram alone (upstream's raw
+// stream firewall). Behind a real NAT the client's first holepunch datagram can arrive before the server's own has
+// opened the way, and is lost; the client, which has heard the server, then sends stream packets only. A packet from an
+// address the client did not name claims nothing. After a fast open the client connects before it has named any address,
+// so the address the server punched back to counts as named.
+func TestFirstPacketClaimsPunchedStream(t *testing.T) {
+	t.Run("named address", func(t *testing.T) {
+		firstPacketClaimsPunched(t, func(hp *holepuncher, client Address) {
+			hp.updateRemote(firewallConsistent, true, []Address{client}, netip.Addr{})
+		})
+	})
+	t.Run("fast open", func(t *testing.T) { firstPacketClaimsPunched(t, (*holepuncher).punchBack) })
+}
+
+// firstPacketClaimsPunched runs one admitted handshake, tells its puncher of the client with know, and sends no
+// holepunch datagram from the client.
+func firstPacketClaimsPunched(t *testing.T, know func(hp *holepuncher, client Address)) {
+	t.Helper()
+	tn := startTestnet(t, 10)
+	hideRemoteAddress(t, tn.Nodes[0])
+	host := testKeyPair(3)
+	srv := newServer(t, tn.Nodes[0], ServerOptions{})
+	listenOn(t, srv, host)
+	conns := acceptAll(srv)
+
+	conn := loopbackUDP(t)
+	const clientID = 4243
+	cst := newTestUDXSocket(t, conn).NewStream(clientID)
+	msg, hs := firstHandshake(t, testKeyPair(5), host.Public, NoisePayload{
+		Version: 1, UDX: &UDXInfo{Version: 1, ID: clientID}, SecretStream: &SecretStreamInfo{Version: 1},
+		Firewall: firewallUnknown,
+	})
+	reply := srv.answer(msg, conn.LocalAddr().(*net.UDPAddr), false)
+	if reply == nil {
+		t.Fatal("the server gave no reply to an admitted handshake")
+	}
+	p := readReply(t, hs, reply)
+	if p.Holepunch == nil {
+		t.Fatal("reply has no holepunch, want one")
+	}
+	srv.mu.Lock()
+	hp := srv.holepunches[p.Holepunch.ID].p
+	srv.mu.Unlock()
+	know(hp, addressOf(conn.LocalAddr().(*net.UDPAddr)))
+
+	stranger := newTestUDXSocket(t, loopbackUDP(t)).NewStream(clientID)
+	for _, st := range []*udx.Stream{stranger, cst} {
+		if err := st.Connect(uint32(p.UDX.ID), tn.Nodes[0].addrOrFail(t)); err != nil {
+			t.Fatalf("Connect: %v", err)
+		}
+	}
+	stranger.Write([]byte("not the client"))
+	time.Sleep(200 * time.Millisecond)
+	hp.mu.Lock()
+	heard := hp.heard
+	hp.mu.Unlock()
+	if heard {
+		t.Fatal("a packet from an address the client did not name claimed the stream")
+	}
+
+	client := secretstream.Resume(cst, true, secretstream.Options{RemotePublicKey: &host.Public}, keysOf(hs))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Handshake(ctx); err != nil {
+		t.Fatalf("client secret stream: %v", err)
+	}
+	select {
+	case ac := <-conns:
+		ac.Close()
+	case <-ctx.Done():
 		t.Fatal("the server did not accept the connection")
 	}
 	client.Close()

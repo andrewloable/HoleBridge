@@ -1,0 +1,8 @@
+# The Android release signing key. Copy this file to key.properties, which git ignores, and fill it in. storeFile is
+# relative to app/android/. Make a key once and keep it safe: Android installs an update only when it has the same key.
+#   keytool -genkeypair -v -keystore release.jks -alias holebridge -keyalg RSA -keysize 4096 -validity 10000
+# In CI the same four values come from secrets (.github/workflows/app-release.yml).
+storeFile=release.jks
+storePassword=
+keyAlias=holebridge
+keyPassword=

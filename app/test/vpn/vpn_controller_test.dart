@@ -2,6 +2,7 @@
 // addresses, the channel start with the SOCKS5 front port, saved addresses and names, vpn.stop, and a
 // re-sent vpn.start when the services change. The engine is a FakeEngineHost under a real AppController,
 // which owns every engine request (orchestrator decision 2026-10-09). The channel is a mock "holebridge/vpn".
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
@@ -66,17 +67,29 @@ class _World {
   /// What prepare answers: true for consent given, false for refused.
   bool consent = true;
 
-  static Future<_World> create() async {
+  /// Whether the engine refuses vpn.start.
+  bool refuseVpn = false;
+
+  /// With [officeCached], Office's ssh service is known from an earlier run of the app.
+  static Future<_World> create({bool officeCached = false}) async {
     final store = HostStore(_MemoryBackend());
     final living = await store.addHost(name: 'Living Room', key: _keyLiving, appKey: _appKey);
     final office = await store.addHost(name: 'Office', key: _keyOffice, appKey: _appKey);
+    if (officeCached) await store.saveServices(office.id, ['ssh']);
     final engine = FakeEngineHost();
     addTearDown(engine.close);
     final controller = AppController(engine, store);
     final world = _World._(store, engine, controller, living.id, office.id);
 
     engine.onRequest = (request) {
+      if (request is ConnectRequest) {
+        // Still looking for the host: its services come with an event, or never.
+        return engine.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-LOOKUP-TIMEOUT')));
+      }
       world.log.add('engine:${request.runtimeType}');
+      if (request is VpnStartRequest && world.refuseVpn) {
+        return engine.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-USAGE')));
+      }
       engine.deliver(encode(IpcReply(id: request.id, ok: true)));
       if (request is VpnStartRequest) {
         engine.deliver(
@@ -311,6 +324,84 @@ void main() {
       ]);
       await pumpEventQueue();
       expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(2), reason: 'VPN mode is off');
+    });
+
+    test('a host that is not up yet is left out and connected, and joins when it reports its services', () async {
+      final world = await _World.create(officeCached: true);
+      const jellyfin = [ServiceEntry(name: 'jellyfin', kind: 3)];
+      const ssh = [ServiceEntry(name: 'ssh', kind: 3)];
+      expect(world.controller.view(world.officeId).services, hasLength(1));
+      await world.services('Living Room', jellyfin, const [PortBinding(service: 'jellyfin', port: 18096)]);
+      final vpn = world.vpn();
+
+      await vpn.enable();
+      expect(vpn.enabled, isTrue);
+      expect(_lines(world.engine.requestsOf<VpnStartRequest>().single), ['Living Room/jellyfin 198.18.0.2 18096']);
+      expect(
+        {for (final request in world.engine.requestsOf<ConnectRequest>()) request.host},
+        {'Living Room', 'Office'},
+      );
+
+      await world.services('Office', ssh, const [PortBinding(service: 'ssh', port: 12222)]);
+      await pumpEventQueue();
+      expect(_lines(world.engine.requestsOf<VpnStartRequest>().last), [
+        'Living Room/jellyfin 198.18.0.2 18096',
+        'Office/ssh 198.18.0.3 12222',
+      ]);
+    });
+
+    test('a refused vpn.start is not sent again until the services change', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      await world.vpn().enable();
+      final errors = <FlutterErrorDetails>[];
+      final report = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = report);
+
+      world.refuseVpn = true;
+      await world.services('Office', const [ServiceEntry(name: 'ssh', kind: 3)], const []);
+      await pumpEventQueue();
+      expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(2));
+      expect(errors, hasLength(1));
+
+      world.refuseVpn = false;
+      await world.services('Office', const [ServiceEntry(name: 'web', kind: 2)], const []);
+      await pumpEventQueue();
+      expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(3));
+    });
+
+    test('after an engine restart the hosts are connected again, and vpn.start follows their services', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      await world.vpn().enable();
+      final connects = world.engine.requestsOf<ConnectRequest>().length;
+
+      await world.controller.restartEngine();
+      await pumpEventQueue();
+      expect(world.engine.requestsOf<ConnectRequest>(), hasLength(connects + 2));
+      expect(world.engine.requestsOf<VpnStartRequest>().last.services, isEmpty);
+
+      await world.twoHosts();
+      await pumpEventQueue();
+      expect(world.engine.requestsOf<VpnStartRequest>().last.services, hasLength(3));
+    });
+
+    test('a renamed host gets its new VPN name, and a removed one leaves', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      final vpn = world.vpn();
+      await vpn.enable();
+
+      await world.controller.renameHost(world.officeId, 'Den');
+      await world.services('Den', const [ServiceEntry(name: 'ssh', kind: 3)], const []);
+      await pumpEventQueue();
+      expect(vpn.names[(host: 'Den', service: 'ssh')], 'ssh.den.internal');
+      expect(vpn.names.keys.map((name) => name.host), isNot(contains('Office')));
+
+      await world.controller.removeHost(world.officeId);
+      await pumpEventQueue();
+      expect(vpn.names.keys.map((name) => name.host).toSet(), {'Living Room'});
     });
   });
 }

@@ -34,15 +34,18 @@ done
 count=$(wc -l < "$addons/addons.txt" | tr -d ' ')
 echo "copied engine bundle and $count native addon(s) to app/assets"
 
-# The bundle for Android. On mobile Bare loads native addons as libraries linked into the app, so this bundle names
-# them (bare-pack --linked) and bare-link writes them, one per ABI, where Gradle picks them up (git-ignored). The names
-# carry the versions, so they sit beside the ones flutter_pear_bare ships for its own bundle.
+# The bundle for Android and iOS. On mobile Bare loads native addons as libraries linked into the app, so this bundle
+# names them (bare-pack --linked) and bare-link writes them (git-ignored): one per ABI where Gradle picks them up, and
+# one xcframework each for iOS, which tool/embed_ios_addons.sh puts into the app. The names carry the versions, so they
+# sit beside the ones flutter_pear_bare ships for its own bundle.
 android_hosts="--host android-arm64 --host android-arm --host android-x64"
+ios_hosts="--host ios-arm64 --host ios-arm64-simulator --host ios-x64-simulator"
 jni="$app_dir/android/app/src/main/jniLibs"
+frameworks="$app_dir/ios/EngineAddons"
 cd "$app_dir/engine"
 # shellcheck disable=SC2086 # the hosts are separate arguments
-npx --no-install bare-pack --linked $android_hosts --out "$app_dir/assets/engine_mobile.bundle" index.js
-rm -rf "$jni"
+npx --no-install bare-pack --linked $android_hosts $ios_hosts --out "$app_dir/assets/engine_mobile.bundle" index.js
+rm -rf "$jni" "$frameworks"
 # shellcheck disable=SC2086
 npx --no-install bare-link $android_hosts --out "$jni" index.js
 for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -52,7 +55,17 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
     exit 1
   fi
 done
-echo "wrote the Android engine bundle and its linked addons"
+# An xcframework is made by Xcode's tools, so only a Mac writes them.
+if [ "$(uname)" = Darwin ]; then
+  # shellcheck disable=SC2086
+  npx --no-install bare-link $ios_hosts --out "$frameworks" index.js
+  linked=$(find "$frameworks" -name '*.xcframework' -maxdepth 1 | wc -l | tr -d ' ')
+  if [ "$linked" != "$count" ]; then
+    echo "bare-link wrote $linked addon(s) for iOS, want $count" >&2
+    exit 1
+  fi
+fi
+echo "wrote the mobile engine bundle and its linked addons"
 
 # The license texts of the engine packages, the native addons and the Bare runtime (app/assets/licenses).
 "$app_dir/tool/collect_app_licenses.sh"

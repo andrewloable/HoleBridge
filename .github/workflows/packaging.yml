@@ -1,11 +1,13 @@
-# Service units: systemd-analyze verify on the Linux unit and plutil on the macOS plist. Each check needs its own
-# system, so each runs on one. The unit's ExecStart must point at an executable, so the Linux job builds the
-# binary and installs it at /usr/local/bin/holebridge first. Pure Go, so the build runs with cgo off.
+# The host as a service. systemd-analyze verify checks the Linux unit and plutil the macOS plist, and packaging/test/
+# service_test installs, runs, kills and removes the service on Linux, macOS and Windows. "Run workflow" starts it by hand.
+# The unit's ExecStart must point at an executable, so the first job builds the binary and installs it at
+# /usr/local/bin/holebridge first. Pure Go, so the build runs with cgo off.
 name: Packaging
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,3 +52,33 @@ jobs:
           persist-credentials: false
       - name: Lint the plist
         run: plutil -lint packaging/launchd/holebridge.plist
+
+  service:
+    name: Run as a service (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Test on Linux or macOS
+        if: runner.os != 'Windows'
+        run: |
+          go build -o "$RUNNER_TEMP/holebridge" ./cmd/holebridge
+          packaging/test/service_test.sh "$RUNNER_TEMP/holebridge"
+      # The runner's shell has administrator rights.
+      - name: Test on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go build -o "$env:RUNNER_TEMP/holebridge.exe" ./cmd/holebridge
+          packaging/test/service_test.ps1 "$env:RUNNER_TEMP/holebridge.exe"

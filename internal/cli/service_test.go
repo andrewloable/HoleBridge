@@ -211,8 +211,7 @@ func TestServiceAddInvalidNameOrTargetExitsTwoAndLeavesHostJSON(t *testing.T) {
 	}
 }
 
-// Case 5: add of an existing name fails with a message naming it, and host.json keeps the old
-// service. No catalog code is checked here: spec/errors.json has none for a duplicate name.
+// Case 5: add of an existing name fails with HB-SERVICE-EXISTS, naming it, and host.json keeps the old service.
 func TestServiceAddExistingNameFailsNamingIt(t *testing.T) {
 	dir := t.TempDir()
 	writeHostJSON(t, dir, existingHostJSON)
@@ -221,6 +220,9 @@ func TestServiceAddExistingNameFailsNamingIt(t *testing.T) {
 	code, _, stderr := run("--config", dir, "service", "add", "web", "127.0.0.1:9090")
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1 (stderr %q)", code, stderr)
+	}
+	if !strings.Contains(stderr, "HB-SERVICE-EXISTS") {
+		t.Errorf("stderr does not contain HB-SERVICE-EXISTS: %q", stderr)
 	}
 	if !strings.Contains(stderr, "web") {
 		t.Errorf("stderr does not name the service web: %q", stderr)

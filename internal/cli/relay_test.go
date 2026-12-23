@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andrewloable/HoleBridge/internal/config"
 	"github.com/andrewloable/HoleBridge/internal/keys"
@@ -396,5 +399,61 @@ func TestRelayCheckBootstrapFlagReplacesDefault(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "member: admitted") {
 		t.Errorf("stdout does not admit the member: %q", stdout)
+	}
+}
+
+// relay --port runs the relay's one UDP socket on that port, so a firewall rule can name it. A port that is taken
+// fails, naming it, instead of starting on another one.
+func TestRelayPortOption(t *testing.T) {
+	tn := hyperdht.NewTestnet(t, testnetSize)
+	relayKey, appKey, _ := vectors(t)
+	dir := t.TempDir()
+	writeRelayKey(t, filepath.Join(dir, "relay.key"), relayKey)
+	writeAppKey(t, dir, appKey)
+	taken, err := net.ListenUDP("udp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(taken.LocalAddr().(*net.UDPAddr).Port)
+	boot := strings.Join(tn.Bootstrap, ",")
+
+	code, _, stderr := run("--config", dir, "relay", "--port", port, "--bootstrap", boot)
+	if code != 1 || !strings.Contains(stderr, port) {
+		t.Errorf("relay on a taken port: exit code %d, stderr %q; want 1 and the port", code, stderr)
+	}
+	taken.Close()
+
+	// The relay runs until its address has been printed, then it is interrupted.
+	prev := relayContext
+	relayContext = func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), 5*time.Second)
+	}
+	t.Cleanup(func() { relayContext = prev })
+	code, stdout, stderr := run("--config", dir, "relay", "--port="+port, "--bootstrap", boot)
+	if code != 0 {
+		t.Fatalf("relay --port: exit code %d (stderr %q)", code, stderr)
+	}
+	got, _ := lineAfter(stdout, "Public UDP ")
+	if addr, _, _ := strings.Cut(got, " "); !strings.HasSuffix(addr, ":"+port) {
+		t.Errorf("Public UDP line = %q, want port %s", got, port)
+	}
+}
+
+// A port that is no port, and a port for a command that starts no relay, are usage errors.
+func TestRelayPortOptionRefusesBadValues(t *testing.T) {
+	calls := fakeStart(t, fakeRelay{})
+	stopRelayAtOnce(t)
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"--port", "0"}, {"--port", "65536"}, {"--port", "-1"}, {"--port", "x"}, {"--port", ""}, {"--port"},
+		{"--new-key", "--port", "49737"},
+	} {
+		code, _, stderr := run(append([]string{"--config", dir, "relay"}, args...)...)
+		if code != 2 || !strings.Contains(stderr, "HB-USAGE") {
+			t.Errorf("relay %q: exit code %d, stderr %q; want 2 and HB-USAGE", args, code, stderr)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Error("a relay was started")
 	}
 }

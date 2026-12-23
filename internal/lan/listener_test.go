@@ -239,7 +239,7 @@ func TestListenerAcceptsAdmittedClient(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP := newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 	client, err := clientHandshake(t, dial(t, ln), clientKP, hostKP.Public)
 	if err != nil {
@@ -261,7 +261,7 @@ func TestListenerRefusesOtherKey(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP, otherKP := newKeyPair(t), newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 
 	start := time.Now()
@@ -293,7 +293,7 @@ func TestListenerClosesSilentClient(t *testing.T) {
 	hostKP := newKeyPair(t)
 	cfg := testConfig()
 	cfg.HandshakeDeadline = shortDeadline
-	l := NewListener(ln, hostKP, func([32]byte) bool { return false }, cfg)
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return false }), cfg)
 	startAccepting(l)
 
 	start := time.Now()
@@ -311,7 +311,7 @@ func TestListenerCapsConnectionsPerIP(t *testing.T) {
 	defer failOnPanic(t)
 	ln := listen(t)
 	hostKP := newKeyPair(t)
-	l := NewListener(ln, hostKP, func([32]byte) bool { return false }, testConfig())
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return false }), testConfig())
 	startAccepting(l)
 
 	var held []net.Conn
@@ -332,7 +332,7 @@ func TestListenerCapsUnauthenticatedTotal(t *testing.T) {
 	// Every test connection comes from 127.0.0.1, and the per-IP cap would refuse the 5th of them
 	// first. Raising that cap leaves only the total cap in play.
 	cfg.MaxUnauthPerIP = 64
-	l := NewListener(ln, hostKP, func([32]byte) bool { return false }, cfg)
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return false }), cfg)
 	startAccepting(l)
 
 	var held []net.Conn
@@ -354,7 +354,7 @@ func TestListenerCountsAndLogsRefusals(t *testing.T) {
 	cfg := testConfig()
 	cfg.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cfg.now = clock.Now
-	l := NewListener(ln, hostKP, func([32]byte) bool { return false }, cfg)
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return false }), cfg)
 	startAccepting(l)
 
 	// Four connections fill the per-IP cap of 4. Each later dial is one refusal.
@@ -398,7 +398,7 @@ func TestListenerRefusesHugePreAuthFrameAtOnce(t *testing.T) {
 	defer failOnPanic(t)
 	ln := listen(t)
 	hostKP := newKeyPair(t)
-	l := NewListener(ln, hostKP, func([32]byte) bool { return true }, testConfig())
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return true }), testConfig())
 	startAccepting(l)
 
 	c := dial(t, ln)
@@ -415,7 +415,7 @@ func TestListenerFreesSlotsWhenHandshakesEnd(t *testing.T) {
 	defer failOnPanic(t)
 	ln := listen(t)
 	hostKP, otherKP := newKeyPair(t), newKeyPair(t)
-	l := NewListener(ln, hostKP, func([32]byte) bool { return false }, testConfig())
+	l := NewListener(ln, oneKey(hostKP, func([32]byte) bool { return false }), testConfig())
 	startAccepting(l)
 
 	for i := 0; i < 8; i++ {
@@ -454,7 +454,7 @@ func TestListenerStreamsSendKeepalive(t *testing.T) {
 	const keepalive = 50 * time.Millisecond
 	cfg := testConfig()
 	cfg.Keepalive = keepalive
-	l := NewListener(ln, hostKP, admit, cfg)
+	l := NewListener(ln, oneKey(hostKP, admit), cfg)
 	results := startAccepting(l)
 
 	c := &countingConn{Conn: dial(t, ln)}
@@ -573,7 +573,7 @@ func TestListenerRefusesReplayedMessageOne(t *testing.T) {
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
 	cfg := testConfig()
 	cfg.HandshakeDeadline = replayDeadline
-	l := NewListener(ln, hostKP, admit, cfg)
+	l := NewListener(ln, oneKey(hostKP, admit), cfg)
 	results := startAccepting(l)
 
 	// A real client handshakes once. The connection records what it writes (message 1 and its stream
@@ -672,7 +672,7 @@ func TestListenerDeliversFirstMessagesInOrder(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP := newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 
 	client, err := clientHandshake(t, dial(t, ln), clientKP, hostKP.Public)
@@ -720,7 +720,7 @@ func TestListenerKeepaliveIsNotProof(t *testing.T) {
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
 	cfg := testConfig()
 	cfg.HandshakeDeadline = replayDeadline
-	l := NewListener(ln, hostKP, admit, cfg)
+	l := NewListener(ln, oneKey(hostKP, admit), cfg)
 	results := startAccepting(l)
 
 	conn := &recordingConn{Conn: dial(t, ln)}
@@ -794,7 +794,7 @@ func TestListenerClosesOversizedFrameBeforeProof(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP := newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 
 	// A real client completes the header exchange, then writes a length prefix that names 65536 bytes.
@@ -824,7 +824,7 @@ func TestListenerAcceptsFirstFrameAtCap(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP := newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 
 	raw := &recordingConn{Conn: dial(t, ln)}
@@ -866,7 +866,7 @@ func TestListenerLiftsFrameCapAfterProof(t *testing.T) {
 	ln := listen(t)
 	hostKP, clientKP := newKeyPair(t), newKeyPair(t)
 	admit := func(remote [32]byte) bool { return remote == clientKP.Public }
-	l := NewListener(ln, hostKP, admit, testConfig())
+	l := NewListener(ln, oneKey(hostKP, admit), testConfig())
 	results := startAccepting(l)
 	client, err := clientHandshake(t, dial(t, ln), clientKP, hostKP.Public)
 	if err != nil {
@@ -914,7 +914,7 @@ func TestListenerProvenConnectionOutlivesDeadline(t *testing.T) {
 	cfg := testConfig()
 	cfg.HandshakeDeadline = 400 * time.Millisecond
 	cfg.Keepalive = 50 * time.Millisecond
-	l := NewListener(ln, hostKP, admit, cfg)
+	l := NewListener(ln, oneKey(hostKP, admit), cfg)
 	results := startAccepting(l)
 	client, err := clientHandshake(t, dial(t, ln), clientKP, hostKP.Public)
 	if err != nil {
@@ -931,5 +931,42 @@ func TestListenerProvenConnectionOutlivesDeadline(t *testing.T) {
 	back := make([]byte, 4)
 	if _, err := io.ReadFull(client, back); err != nil || string(back) != "back" {
 		t.Fatalf("client read %q, %v", back, err)
+	}
+}
+
+// oneKey is the keys function of a listener with one key.
+func oneKey(host noise.KeyPair, admit func(remote [32]byte) bool) func() []Key {
+	return func() []Key { return []Key{{Host: host, Admit: admit}} }
+}
+
+// docs/designs/scoped-keys.md: a listener with several keys serves each under its own host key, and admits only that
+// key's client.
+func TestListenerServesSeveralKeys(t *testing.T) {
+	defer failOnPanic(t)
+	ln := listen(t)
+	hosts := []noise.KeyPair{newKeyPair(t), newKeyPair(t)}
+	clients := []noise.KeyPair{newKeyPair(t), newKeyPair(t)}
+	l := NewListener(ln, func() []Key {
+		var out []Key
+		for i := range hosts {
+			out = append(out, Key{Host: hosts[i], Admit: func(remote [32]byte) bool { return remote == clients[i].Public }})
+		}
+		return out
+	}, testConfig())
+	results := startAccepting(l)
+	for i := range hosts {
+		client, err := clientHandshake(t, dial(t, ln), clients[i], hosts[i].Public)
+		if err != nil {
+			t.Fatalf("key %d: client Handshake: %v", i, err)
+		}
+		sendProof(t, client)
+		server := nextStream(t, results)
+		readProof(t, server)
+		if server.RemotePublicKey() != clients[i].Public {
+			t.Errorf("key %d: the stream belongs to another client", i)
+		}
+	}
+	if _, err := clientHandshake(t, dial(t, ln), clients[1], hosts[0].Public); err == nil {
+		t.Error("the client of the second key was let in under the first")
 	}
 }

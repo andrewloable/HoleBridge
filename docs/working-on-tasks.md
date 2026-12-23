@@ -95,6 +95,9 @@ not test-driven.
 | App checks | `cd app && flutter analyze` |
 | Vector generators | `cd spec/gen && npm ci && node <script>.js` |
 | Interop tests | `CGO_ENABLED=0 go test ./interop/...` (needs `npm ci` in `interop/js`; the tests that run the engine (`-run 'Harness|Direct|Lan|Relay|Resume|Udp'`) also need `npm ci` in `app/engine`) |
+| NAT lab: LAN, direct and relay routes and a network switch, with a home server behind simulated NATs | `interop/natlab/run.sh` (needs Docker) |
+| Desktop app against a real Go host | `cd app && tool/run_app_e2e.sh` (macOS; shows the app's window for a moment) |
+| VPN mode on an Android emulator | `cd app && tool/run_vpn_e2e.sh` |
 | Docs links and anchors | `node scripts/check-docs.js` |
 | Site build, tests and checks | `node site/build.js && node --test 'site/test/*.test.js' && node site/test/check.js` |
 
@@ -119,6 +122,9 @@ yourself before the task is closed.
   cause, fix) and regenerating (`go generate ./internal/errs`).
 - **Docs move with behaviour:** if the task changes what a doc says, update the doc in the same
   task.
+- **The host is a home server** (decisions D41): Linux, Windows or macOS. Test a desktop host with a
+  phone or TV client, or a desktop host with a desktop client. Never write a task or a test that
+  puts the server on a phone or tunnels between two mobile devices.
 - **Never `git commit` or `git push`.** Leave changes in the working tree; the owner commits.
 
 ## Done

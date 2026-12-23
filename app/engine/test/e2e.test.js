@@ -460,7 +460,7 @@ function logged(lines, code) {
 // connectBody is the connect request for the test host. The app knows no LAN address for it, so the search goes to the DHT
 // and the route is direct.
 function connectBody(ports = []) {
-  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1' }
+  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1', identity: '', pin: '' }
 }
 
 // lanConnectBody is connectBody with a lan block: the host's LAN address, its LAN TCP port and its discovery port.

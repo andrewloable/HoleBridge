@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.webkit.WebView
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
@@ -65,6 +66,28 @@ class AndroidWebViewOps(
         } finally {
             down.recycle()
             up.recycle()
+        }
+    }
+
+    /** Not View.scrollBy: it runs past the ends of the page and moves only the outer page, never an inner panel. */
+    override fun wheel(webViewId: Long, x: Float, y: Float, dy: Float) {
+        val webView = webViewOf(webViewId) ?: throw NoSuchElementException()
+        val pointer = MotionEvent.PointerProperties().apply { toolType = MotionEvent.TOOL_TYPE_MOUSE }
+        val at = MotionEvent.PointerCoords().apply {
+            this.x = x
+            this.y = y
+            // The axis counts wheel steps, up when positive; the WebView multiplies by the same factor.
+            setAxisValue(MotionEvent.AXIS_VSCROLL, -dy / ViewConfiguration.get(webView.context).scaledVerticalScrollFactor)
+        }
+        val now = SystemClock.uptimeMillis()
+        val event = MotionEvent.obtain(
+            now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(pointer), arrayOf(at), 0, 0, 1f, 1f, 0, 0,
+            InputDevice.SOURCE_MOUSE, 0,
+        )
+        try {
+            webView.dispatchGenericMotionEvent(event)
+        } finally {
+            event.recycle()
         }
     }
 }

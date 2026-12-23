@@ -1059,6 +1059,61 @@ void main() {
       expect(host.requests.skip(sentBefore).map((r) => r.runtimeType), [ConnectRequest]);
     });
 
+    test('removeHost and renameHost end a connect in flight with a close, and close the host under its old name', () async {
+      for (final rename in [false, true]) {
+        final store = HostStore(_MemoryBackend());
+        final added = await store.addHost(name: 'living-room', key: _keyA, appKey: _appKeyA);
+        final host = FakeEngineHost();
+        addTearDown(host.close);
+        final controller = AppController(host, store);
+        addTearDown(controller.dispose);
+        await controller.start();
+        ConnectRequest? waiting;
+        host.onRequest = (request) {
+          if (request is ConnectRequest && request.host == 'living-room') {
+            waiting = request; // the lookup runs until the close
+            return;
+          }
+          if (request is CloseRequest && waiting != null) {
+            host.deliver(encode(IpcReply(id: waiting!.id, ok: false, code: 'HB-USAGE')));
+            waiting = null;
+          }
+          host.deliver(encode(IpcReply(id: request.id, ok: true, route: request is ConnectRequest ? 'lan' : '')));
+        };
+        final connecting = controller.connect(added.id);
+        await pumpEventQueue();
+        expect(waiting, isNotNull);
+
+        if (rename) {
+          await controller.renameHost(added.id, 'den');
+        } else {
+          await controller.removeHost(added.id);
+        }
+        await connecting;
+
+        expect(host.requestsOf<CloseRequest>().map((close) => close.host).toSet(), {'living-room'});
+        expect(host.requests.last, rename ? isA<ConnectRequest>() : isA<CloseRequest>());
+        expect(host.requestsOf<ConnectRequest>().map((connect) => connect.host), ['living-room', if (rename) 'den']);
+        expect((await store.hosts()).map((stored) => stored.name), [if (rename) 'den']);
+        expect(controller.hosts.map((stored) => stored.name), [if (rename) 'den']);
+        expect(controller.view(added.id).route, rename ? 'lan' : '');
+        expect(controller.view(added.id).lastErrorCode, isNull);
+      }
+    });
+
+    test('removeHost forgets the host while the engine is down', () async {
+      final store = HostStore(_MemoryBackend());
+      final added = await store.addHost(name: 'living-room', key: _keyA, appKey: _appKeyA);
+      final host = FakeEngineHost();
+      final controller = AppController(host, store);
+      addTearDown(controller.dispose);
+      await controller.start();
+      await host.stop();
+
+      await controller.removeHost(added.id);
+      expect(await store.hosts(), isEmpty);
+    });
+
     test('reconnect waits for a connect that is still in flight', () async {
       final store = HostStore(_MemoryBackend());
       final added = await store.addHost(name: 'Home', key: _keyA, appKey: _appKeyA);

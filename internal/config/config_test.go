@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -711,5 +712,53 @@ func TestSaveRefusesMoreThan64Services(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "host.json")); !os.IsNotExist(err) {
 		t.Error("Save wrote host.json for 65 services")
+	}
+}
+
+// docs/designs/scoped-keys.md: a scoped key that would open something nobody decided is refused, and a good one
+// survives a save.
+func TestScopedKeys(t *testing.T) {
+	const appKey = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+	good := func() *Config {
+		c := Defaults()
+		c.Services = map[string]Service{"web": {Target: "127.0.0.1:80"}}
+		c.Keys = map[string]ScopedKey{"friends": {Key: "HJKMNPQRS", AppKey: appKey, Services: []string{"web"}}}
+		return c
+	}
+	dir := t.TempDir()
+	if err := Save(dir, good()); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "host.json"))
+	if err != nil || !strings.Contains(string(b), `"key": "HJK-MNP-QRS"`) {
+		t.Errorf("host.json does not show the scoped key in groups of three (%v)", err)
+	}
+	c, err := Load(dir)
+	if err != nil || !reflect.DeepEqual(c.Keys, good().Keys) {
+		t.Errorf("Load returned other scoped keys than were saved (%v)", err)
+	}
+
+	for name, spoil := range map[string]func(*Config){
+		"unknown service": func(c *Config) {
+			c.Keys["friends"] = ScopedKey{Key: "HJKMNPQRS", AppKey: appKey, Services: []string{"nas"}}
+		},
+		"no key":         func(c *Config) { c.Keys["friends"] = ScopedKey{AppKey: appKey} },
+		"bad app key":    func(c *Config) { c.Keys["friends"] = ScopedKey{Key: "HJKMNPQRS", AppKey: "ff"} },
+		"upper-case hex": func(c *Config) { c.Keys["friends"] = ScopedKey{Key: "HJKMNPQRS", AppKey: strings.ToUpper(appKey)} },
+		"named main":     func(c *Config) { c.Keys[MainKey] = c.Keys["friends"]; delete(c.Keys, "friends") },
+		"bad name":       func(c *Config) { c.Keys["Best Friends"] = c.Keys["friends"]; delete(c.Keys, "friends") },
+		"the same twice": func(c *Config) { c.Keys["others"] = c.Keys["friends"] },
+		"17 keys": func(c *Config) {
+			for i := range 17 {
+				c.Keys["k"+strconv.Itoa(i)] = ScopedKey{Key: "HJKMNPQR" + string(keys.Alphabet[i]), AppKey: appKey}
+			}
+		},
+	} {
+		c := good()
+		spoil(c)
+		var e *errs.Error
+		if err := Save(t.TempDir(), c); !errors.As(err, &e) || e.Code != "HB-CONFIG-INVALID" {
+			t.Errorf("%s: Save = %v, want HB-CONFIG-INVALID", name, err)
+		}
 	}
 }

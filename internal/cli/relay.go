@@ -55,8 +55,12 @@ var bootstrap = []string{
 	"node3.hyperdht.org:49737", // 138.68.147.8
 }
 
-// bootstrapKey is the context key of the bootstrap nodes that a relay command was given.
-type bootstrapKey struct{}
+// bootstrapKey is the context key of the bootstrap nodes that a relay command was given, and portKey the one of the UDP
+// port of relay --port.
+type (
+	bootstrapKey struct{}
+	portKey      struct{}
+)
 
 // bootstrapOf returns the bootstrap nodes that ctx carries, or the default list when it carries none.
 func bootstrapOf(ctx context.Context) []string {
@@ -73,10 +77,11 @@ type relayStatus interface {
 }
 
 // startRelay starts the relay under relayKey and appKey and returns it; the relay runs until ctx is
-// done. The default makes the DHT node on the bootstrap nodes that ctx carries, runs internal/relay on it and
+// done. The default makes the DHT node on the bootstrap nodes and the UDP port that ctx carries, runs internal/relay on it and
 // closes the node when ctx is done. Tests replace it with a fake, so that no test touches the network.
 var startRelay = func(ctx context.Context, relayKey string, appKey [32]byte, logger *slog.Logger) (relayStatus, error) {
-	d, err := hyperdht.New(hyperdht.Config{Bootstrap: bootstrapOf(ctx)})
+	port, _ := ctx.Value(portKey{}).(int) // 0, the system's choice, without --port
+	d, err := hyperdht.New(hyperdht.Config{Bootstrap: bootstrapOf(ctx), Port: port})
 	if err != nil {
 		return nil, err
 	}
@@ -96,20 +101,26 @@ var relayContext = func() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// relayCmd is holebridge relay [--new-key] [--bootstrap <host:port,...>]. With --new-key it creates relay.key
+// relayCmd is holebridge relay [--new-key] [--port <port>] [--bootstrap <host:port,...>]. With --new-key it creates relay.key
 // in the config directory. Otherwise it runs the relay with the key in relay.key until it is interrupted, and
 // prints its public key and its NAT state.
 func relayCmd(args []string, env Env, configDir string) error {
 	isNew, rest := takeFlag(args, "--new-key")
-	words, opts, err := splitFlags(rest, "bootstrap")
+	words, opts, err := splitFlags(rest, "bootstrap", "port")
 	if err != nil {
 		return err
 	}
 	if len(words) != 0 {
-		return usage("relay takes no arguments other than --new-key and --bootstrap")
+		return usage("relay takes no arguments other than --new-key, --port and --bootstrap")
 	}
-	if _, ok := opts["bootstrap"]; ok && isNew {
-		return usage("relay --new-key takes no --bootstrap")
+	if isNew && len(opts) != 0 {
+		return usage("relay --new-key takes no other option")
+	}
+	port := 0
+	if v, ok := opts["port"]; ok {
+		if port, err = strconv.Atoi(v); err != nil || port < 1 || port > 65535 {
+			return usage("--port must be a port from 1 to 65535")
+		}
 	}
 	nodes, err := bootstrapFlag(opts, env)
 	if err != nil {
@@ -122,7 +133,7 @@ func relayCmd(args []string, env Env, configDir string) error {
 	if isNew {
 		return newRelayKey(dir, env)
 	}
-	return runRelay(dir, nodes, env)
+	return runRelay(dir, nodes, port, env)
 }
 
 // relayCheckCmd is holebridge relay check <relay-key-file> [--bootstrap <host:port,...>]. It connects to the
@@ -290,7 +301,7 @@ func newRelayKey(dir string, env Env) error {
 
 // runRelay runs the relay with the key in dir/relay.key and the application key in dir/app.key until it is
 // interrupted. It prints the relay's public key and its NAT state, then waits.
-func runRelay(dir string, nodes []string, env Env) error {
+func runRelay(dir string, nodes []string, port int, env Env) error {
 	relayKey, err := readRelayKey(filepath.Join(dir, "relay.key"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return errs.E("HB-RELAY-KEY-MISSING", "", err)
@@ -305,6 +316,7 @@ func runRelay(dir string, nodes []string, env Env) error {
 	ctx, stop := relayContext()
 	defer stop()
 	ctx = context.WithValue(ctx, bootstrapKey{}, nodes)
+	ctx = context.WithValue(ctx, portKey{}, port)
 	r, err := startRelay(ctx, relayKey, appKey, log.New(env.Stderr, env.LogLevel))
 	if err != nil {
 		return err

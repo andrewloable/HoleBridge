@@ -109,7 +109,7 @@ function hostServices(echo, udpEcho) {
 // connectBody is the connect request for the test host. The app knows no LAN address for it, so the search goes to
 // the DHT and the route is direct (the testnet has no LAN).
 function connectBody(ports = []) {
-  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1' }
+  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1', identity: '', pin: '' }
 }
 
 // portOf is the local port the connect reply bound for a service.
@@ -463,6 +463,32 @@ test('a local TCP connection to a bound port reaches the service', catchThrows(a
     t.ok(reply.ok, 'the connect reply is ok')
     const echoed = await echoTcp(portOf(reply, 'web'), 'hello, service')
     t.is(echoed, 'hello, service', 'the bytes come back from the service through the session')
+  })
+}))
+
+test('a connect after HB-VERSION-MISMATCH starts a fresh search, and finds the host once it is updated', catchThrows(async (t) => {
+  await withTestnet(async ({ testnet }) => {
+    const echo = await createEchoServer()
+    const services = [{ name: 'web', kind: 'tcp', target: { port: echo.port } }]
+    const rig = startRig(testnet)
+    let host = await createFakeHost({ testnet, key: TEST_KEY, appKey, services, version: 2 })
+    try {
+      const first = await rig.request('connect', connectBody())
+      t.is(first.code, 'HB-VERSION-MISMATCH', 'the host on version 2 is refused')
+      const still = await rig.request('connect', connectBody())
+      t.is(still.code, 'HB-VERSION-MISMATCH', 'the next connect asks the host again')
+
+      await host.close()
+      host = await createFakeHost({ testnet, key: TEST_KEY, appKey, services })
+      const [again, extra] = await Promise.all([rig.request('connect', connectBody()), rig.request('connect', connectBody())])
+      t.is(again.ok, true, 'the updated host is found')
+      t.is(extra.code, 'HB-USAGE', 'a second connect during the new search is refused as before')
+      t.is(await echoTcp(portOf(again, 'web'), 'hello'), 'hello', 'its service answers')
+    } finally {
+      await quiet(() => rig.close())
+      await quiet(() => host.close())
+      await quiet(() => echo.close())
+    }
   })
 }))
 

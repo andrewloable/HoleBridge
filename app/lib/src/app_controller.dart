@@ -13,7 +13,15 @@ import 'store/host_store.dart';
 
 /// What the app shows for one host.
 class HostView {
-  const HostView({required this.route, required this.services, this.lastErrorCode});
+  const HostView({
+    required this.route,
+    required this.services,
+    this.lastErrorCode,
+    this.live = false,
+    this.identity = '',
+    this.refusedIdentity,
+    this.pinPrompt,
+  });
 
   /// lan, direct, relay, looking or unreachable. Empty when no session is up and no search runs.
   final String route;
@@ -24,7 +32,23 @@ class HostView {
   /// The last HB- code that a reject or a failed connect gave for this host, or null. A route that is
   /// up clears it, and so does a connect that succeeds.
   final String? lastErrorCode;
+
+  /// Whether the running engine has reported [services]. False while they are only the ones saved earlier.
+  final bool live;
+
+  /// The identity pinned for the host, 64 hex digits, or empty for none (docs/security.md#the-hosts-identity).
+  final String identity;
+
+  /// Set while a server that is not the pinned one waits for the user's decision: the identity it proved, or empty when
+  /// it proved none.
+  final String? refusedIdentity;
+
+  /// Set while the host waits for a PIN (docs/security.md#the-pin-of-a-key).
+  final PinPrompt? pinPrompt;
 }
+
+/// Why the host wants a PIN: [wrong] when it refused the last one, and [wait] seconds until it looks at another.
+typedef PinPrompt = ({bool wrong, int wait});
 
 /// One service of a host, as the view shows it.
 class ServiceView {
@@ -125,6 +149,9 @@ class AppController extends ChangeNotifier {
   /// The LAN addresses, port and discovery port the engine reported for [_typedName] in the current try. The
   /// engine sends them before the connect reply, so they are kept until the host is saved.
   ({List<String> addresses, int port, int discoveryPort})? _typedLan;
+
+  /// The identity the host of [_typedName] proved in the current try, kept like [_typedLan]. Empty for none.
+  String _typedIdentity = '';
 
   /// The end of the addTypedKey calls queued so far, so that each call runs after the one before it. It
   /// never completes with an error, so a call that failed does not stop the calls after it.
@@ -275,6 +302,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// The hosts the store holds, in the order they were added.
+  List<Host> get hosts => List.unmodifiable(_hosts);
+
   /// What the screens show for the host [hostId]. An id the controller does not know has an empty view.
   HostView view(String hostId) {
     final state = _views[hostId];
@@ -283,7 +313,41 @@ class AppController extends ChangeNotifier {
       route: state.route,
       services: List.unmodifiable(state.services),
       lastErrorCode: state.lastErrorCode,
+      live: state.live,
+      identity: state.identity,
+      refusedIdentity: state.refusedIdentity,
+      pinPrompt: state.pinPrompt,
     );
+  }
+
+  /// Pins the identity of the server that was refused for the host [hostId], and connects to it. Does nothing when no
+  /// refused server proved one.
+  Future<void> trustIdentity(String hostId) async {
+    final view = _viewOf(hostId);
+    final identity = view.refusedIdentity ?? '';
+    if (identity.isEmpty) return;
+    await _store.saveIdentity(hostId, identity);
+    view.identity = identity;
+    view.settle();
+    notifyListeners();
+    await reconnect(hostId);
+  }
+
+  /// Saves [pin] as the PIN of the key of the host [hostId], and connects with it.
+  Future<void> submitPin(String hostId, String pin) async {
+    await _store.saveKeyPin(hostId, pin);
+    _viewOf(hostId).settle();
+    notifyListeners();
+    await reconnect(hostId);
+  }
+
+  /// Gives up on the host [hostId] until the next connect: the engine stops looking for it, and no question is open.
+  Future<void> stopHost(String hostId) => _track(hostId, _stop(hostId, _connecting[hostId]));
+
+  Future<void> _stop(String hostId, Future<void>? pending) async {
+    await _letGo(await _loadHost(hostId), pending);
+    _viewOf(hostId).settle();
+    notifyListeners();
   }
 
   /// Connects a host typed as 9 symbols (case, dashes and spaces do not matter), and adds it when it
@@ -293,7 +357,8 @@ class AppController extends ChangeNotifier {
   /// connects under one default name that no stored host uses ("Host", "Host 2", ...), and every failed
   /// try is closed under that name: a timed-out host stays registered and retrying in the engine
   /// (spec/ipc.md, connect). After HB-LOOKUP-TIMEOUT the next key is tried (spec/ipc.md decided point 5).
-  /// Any other failed reply ends the tries. The first key that connects is saved with the new host under
+  /// HB-PIN-REQUIRED is an answer too: the host is saved, and its screen asks for the PIN. Any other failed reply ends
+  /// the tries. The first key that connects is saved with the new host under
   /// the same name, so the engine's registration matches the saved host. The LAN addresses and port the
   /// engine reports for that name before the reply are saved with the host too.
   ///
@@ -408,7 +473,7 @@ class AppController extends ChangeNotifier {
     if (!_registered.contains(hostId)) return;
     final host = await _loadHost(hostId);
     await _send(CloseRequest(host: host.name));
-    _registered.remove(hostId);
+    _forget(hostId);
     await connect(hostId);
   }
 
@@ -428,13 +493,14 @@ class AppController extends ChangeNotifier {
     // The relay goes first: the typed host may be behind a NAT that is reached only through the relay, so
     // the relay key must be in place before the dial (spec/ipc.md, relay).
     await _ensureRelay();
-    final name = await _unusedName();
+    final name = unusedHostName(await _store.hosts());
     _typedName = name;
     try {
       var failure = _lookupTimeout;
       for (final appKey in appKeys) {
         // Each try starts with no LAN event: a late one from an earlier try must not reach the host.
         _typedLan = null;
+        _typedIdentity = '';
         final reply = await _send(
           ConnectRequest(
             host: name,
@@ -446,9 +512,10 @@ class AppController extends ChangeNotifier {
           ),
           timeout: _connectTimeout,
         );
-        if (reply.ok) {
+        if (reply.ok || reply.code == 'HB-PIN-REQUIRED') {
+          final identity = _typedIdentity;
           final added = await _store.addHost(name: name, key: key, appKey: appKey);
-          _registered.add(added.id);
+          if (identity.isNotEmpty) await _store.saveIdentity(added.id, identity);
           await _loadHosts();
           final lan = _typedLan;
           if (lan != null) {
@@ -468,6 +535,7 @@ class AppController extends ChangeNotifier {
       // The name and the kept event are for this connect only, on every exit, including a failure.
       _typedName = null;
       _typedLan = null;
+      _typedIdentity = '';
     }
   }
 
@@ -476,6 +544,55 @@ class AppController extends ChangeNotifier {
     if (_registered.contains(hostId)) return;
     final host = await _loadHost(hostId);
     _applyConnectReply(hostId, await _sendConnect(host));
+  }
+
+  /// Removes the host [hostId]: the engine lets go of it, and the store forgets its key and everything saved with it.
+  Future<void> removeHost(String hostId) => _track(hostId, _remove(hostId, _connecting[hostId]));
+
+  Future<void> _remove(String hostId, Future<void>? pending) async {
+    await _letGo(await _loadHost(hostId), pending);
+    await _store.removeHost(hostId);
+    _hosts = await _store.hosts();
+    _views.remove(hostId);
+    notifyListeners();
+  }
+
+  /// Renames the host [hostId]. The engine knows a host by its name, so the host is closed under the old one and
+  /// connected again under [name]. Engine failures of that connect are not caught here, as in connect.
+  Future<void> renameHost(String hostId, String name) => _track(hostId, _rename(hostId, name, _connecting[hostId]));
+
+  Future<void> _rename(String hostId, String name, Future<void>? pending) async {
+    await _letGo(await _loadHost(hostId), pending);
+    await _store.rename(hostId, name);
+    _hosts = await _store.hosts();
+    notifyListeners();
+    await _connect(hostId);
+  }
+
+  /// Closes [host] in the engine, whatever it is doing. A close ends a connect in flight at once, where waiting for that
+  /// connect alone could take the whole lookup. [pending] can also be a connect that was not sent yet when the first
+  /// close went out, hence the second one. An engine that does not answer keeps nothing: it is started again.
+  Future<void> _letGo(Host host, Future<void>? pending) async {
+    try {
+      await _send(CloseRequest(host: host.name));
+      if (pending != null) {
+        await pending.catchError((Object _) {});
+        await _send(CloseRequest(host: host.name));
+      }
+    } on StateError {
+      // The engine is not running.
+    } on TimeoutException {
+      // It did not answer.
+    } on IpcDesync {
+      // The client restarts it.
+    }
+    _forget(host.id);
+  }
+
+  /// The engine no longer has the host [hostId].
+  void _forget(String hostId) {
+    _registered.remove(hostId);
+    _viewOf(hostId).live = false;
   }
 
   /// One reconnect, for reconnect. It waits for [pending], the connect or reconnect in flight for the host,
@@ -491,7 +608,7 @@ class AppController extends ChangeNotifier {
     }
     final host = await _loadHost(hostId);
     await _send(CloseRequest(host: host.name));
-    _registered.remove(hostId);
+    _forget(hostId);
     // The relay goes first, as in connect. After an engine restart the engine has no relay, so this sends it.
     await _ensureRelay();
     _applyConnectReply(hostId, await _sendConnect(host));
@@ -507,6 +624,8 @@ class AppController extends ChangeNotifier {
     final discoveryPort = await _store.lanDiscoveryPort(host.id);
     final ports = await _store.ports(host.id);
     final shared = await _store.shared(host.id);
+    final identity = await _store.identity(host.id);
+    final pin = await _store.keyPin(host.id);
     return _send(
       ConnectRequest(
         host: host.name,
@@ -517,6 +636,8 @@ class AppController extends ChangeNotifier {
           for (final entry in ports.entries) PortBinding(service: entry.key, port: entry.value),
         ],
         bind: shared ? _allInterfaces : _loopback,
+        identity: identity,
+        pin: pin,
       ),
       timeout: _connectTimeout,
     );
@@ -542,10 +663,13 @@ class AppController extends ChangeNotifier {
     final view = _viewOf(hostId);
     if (reply.ok) {
       view.lastErrorCode = null;
+      view.settle();
       view.route = reply.route;
       _applyServices(hostId, reply.services, reply.ports);
     } else {
       view.lastErrorCode = reply.code;
+      // The pin event of a host that addTypedKey just added came before the host had a view.
+      if (reply.code == 'HB-PIN-REQUIRED') view.pinPrompt ??= (wrong: false, wait: 0);
     }
     notifyListeners();
   }
@@ -603,6 +727,8 @@ class AppController extends ChangeNotifier {
       final kinds = await _store.serviceKinds(host.id);
       final hints = await _store.servicePortHints(host.id);
       final origins = await _store.serviceOrigins(host.id);
+      final identity = await _store.identity(host.id);
+      if (view.identity.isEmpty) view.identity = identity;
       if (view.services.isEmpty) {
         view.services = [
           for (final name in names)
@@ -625,16 +751,6 @@ class AppController extends ChangeNotifier {
     throw StateError('no such host');
   }
 
-  /// The first of "Host", "Host 2", "Host 3", ... that no stored host has.
-  Future<String> _unusedName() async {
-    final taken = {for (final host in await _store.hosts()) host.name};
-    var name = 'Host';
-    for (var n = 2; taken.contains(name); n++) {
-      name = 'Host $n';
-    }
-    return name;
-  }
-
   /// The id of the stored host called [name]: the first match, since names may repeat. Null when none.
   String? _idOf(String name) {
     for (final host in _hosts) {
@@ -649,13 +765,17 @@ class AppController extends ChangeNotifier {
   void _setRoute(String id, String route) {
     final view = _viewOf(id);
     view.route = route;
-    if (route == 'lan' || route == 'direct' || route == 'relay') view.lastErrorCode = null;
+    if (route == 'lan' || route == 'direct' || route == 'relay') {
+      view.lastErrorCode = null;
+      view.settle();
+    }
   }
 
   /// Sets the services of a host from a services list (a services event, or a connect reply that is
   /// ok), and saves them: the names, kinds, port hints and origins as the cache, and each bound port.
   void _applyServices(String hostId, List<ServiceEntry> list, List<PortBinding> ports) {
     final bound = {for (final port in ports) port.service: port.port};
+    _viewOf(hostId).live = true;
     _viewOf(hostId).services = [
       for (final entry in list)
         ServiceView(
@@ -738,6 +858,27 @@ class AppController extends ChangeNotifier {
           _typedLan = (addresses: addresses, port: port, discoveryPort: discoveryPort);
         }
         break;
+      case IdentityEvent(:final host, :final identity, :final trusted):
+        final id = _idOf(host);
+        if (id == null) {
+          if (trusted && host == _typedName) _typedIdentity = identity;
+        } else if (trusted) {
+          _viewOf(id).identity = identity;
+          _save(() => _store.saveIdentity(id, identity));
+        } else {
+          _viewOf(id)
+            ..refusedIdentity = identity
+            ..lastErrorCode = 'HB-IDENTITY-CHANGED';
+        }
+        break;
+      case PinEvent(:final host, :final wrong, :final wait):
+        final id = _idOf(host);
+        if (id != null) {
+          _viewOf(id)
+            ..pinPrompt = (wrong: wrong, wait: wait)
+            ..lastErrorCode = wrong ? 'HB-PIN-WRONG' : 'HB-PIN-REQUIRED';
+        }
+        break;
       case ErrorEvent(:final code):
         // The error event names no host, so it is the controller's error and never a host's.
         _lastErrorCode = code;
@@ -759,6 +900,7 @@ class AppController extends ChangeNotifier {
     _relaySent = false;
     for (final view in _views.values) {
       view.route = '';
+      view.live = false;
     }
   }
 
@@ -786,6 +928,20 @@ class _ViewState {
 
   /// Whether the cached services were read for this host, so they are read once.
   bool cacheLoaded = false;
+
+  /// See HostView.live.
+  bool live = false;
+
+  /// See HostView.
+  String identity = '';
+  String? refusedIdentity;
+  PinPrompt? pinPrompt;
+
+  /// No question is open any more: the host answered, or the user did.
+  void settle() {
+    refusedIdentity = null;
+    pinPrompt = null;
+  }
 }
 
 /// The view name of a wire service kind (spec/ipc.md, Encoding; docs/architecture.md#service-kinds):

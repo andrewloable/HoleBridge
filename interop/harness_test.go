@@ -201,6 +201,7 @@ func (o *hostOutput) text() string {
 
 // hostProc is a running holebridge host.
 type hostProc struct {
+	dir      string // the config directory
 	cmd      *exec.Cmd
 	out      *hostOutput
 	stderr   *syncBuffer
@@ -252,6 +253,7 @@ func startHostProcWith(t *testing.T, globals []string, bootstrap []string, hostJ
 	}
 
 	h := &hostProc{
+		dir:    dir,
 		cmd:    exec.Command(bin, append(append([]string{}, globals...), "--config", dir, "host")...),
 		out:    &hostOutput{banner: make(chan struct{})},
 		stderr: &syncBuffer{},

@@ -48,11 +48,16 @@ func statusCmd(args []string, env Env, configDir string) error {
 	return printStatus(env.Stdout, st)
 }
 
-// printStatus prints the internet state and the relay setting, then the services and the sessions. Each
+// printStatus prints the internet state, and that a relay is set when one is, then the services and the sessions. Each
 // session is one row: its route, its streams and flows, and its bytes in and out as plain decimal numbers.
 func printStatus(w io.Writer, st status.Status) error {
 	fmt.Fprintln(w, natLine(st.NAT))
-	fmt.Fprintln(w, relayLine(st.Relay))
+	if st.Relay {
+		fmt.Fprintln(w, "Relay: set")
+	}
+	if st.Identity != "" {
+		fmt.Fprintln(w, "Server identity:", st.Identity)
+	}
 	fmt.Fprintln(w)
 	if len(st.Services) == 0 {
 		fmt.Fprintln(w, "Services: none")
@@ -72,9 +77,9 @@ func printStatus(w io.Writer, st status.Status) error {
 		return nil
 	}
 	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "ROUTE\tSTREAMS\tFLOWS\tBYTES IN\tBYTES OUT")
+	fmt.Fprintln(t, "KEY\tROUTE\tSTREAMS\tFLOWS\tBYTES IN\tBYTES OUT")
 	for _, s := range st.Sessions {
-		fmt.Fprintf(t, "%s\t%d\t%d\t%d\t%d\n", s.Route, s.Streams, s.Flows, s.BytesIn, s.BytesOut)
+		fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d\t%d\n", s.Key, s.Route, s.Streams, s.Flows, s.BytesIn, s.BytesOut)
 	}
 	return t.Flush()
 }
@@ -91,12 +96,4 @@ func natLine(n dhtrpc.NATInfo) string {
 		return "Internet: reachable at " + n.Host + " (NAT: random, the ports change)"
 	}
 	return "Internet: reachable at " + net.JoinHostPort(n.Host, strconv.Itoa(n.Port)) + " (NAT: consistent)"
-}
-
-// relayLine says whether a relay key is set.
-func relayLine(set bool) string {
-	if set {
-		return "Relay: set"
-	}
-	return "Relay: none set"
 }

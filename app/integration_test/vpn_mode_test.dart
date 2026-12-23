@@ -59,7 +59,9 @@ void main() {
     // The host screen shows the web tile once the engine has connected over the testnet.
     await _waitFor(tester, find.text('web'));
 
-    await tester.tap(find.byTooltip('Settings'));
+    // The add-host screen under it has a Settings button too, on stage until the page transition ends.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byTooltip('Settings').last);
     await _waitFor(tester, find.byKey(const Key('vpn-mode-switch')));
     await tester.tap(find.byKey(const Key('vpn-mode-switch')));
     await _waitFor(

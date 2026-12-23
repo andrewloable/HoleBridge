@@ -136,6 +136,20 @@ Future<(HostStore, _RecordingController)> _addHostHarness() async {
   return (store, controller);
 }
 
+/// The side that the [B] button with [label] is painted with.
+BorderSide _sideOf<B extends ButtonStyleButton>(
+  WidgetTester tester,
+  String label,
+) {
+  final material = find
+      .descendant(
+        of: find.widgetWithText(B, label),
+        matching: find.byType(Material),
+      )
+      .first;
+  return (tester.widget<Material>(material).shape! as OutlinedBorder).side;
+}
+
 /// The page under test, in a MaterialApp whose navigator is wrapped in TvFocusScope, as the app wraps it.
 Widget _app(Widget home) => MaterialApp(
   builder: (context, child) => TvFocusScope(child: child!),
@@ -296,6 +310,63 @@ int _caret(WidgetTester tester) =>
     tester.widget<EditableText>(find.byType(EditableText)).controller.selection.baseOffset;
 
 void main() {
+  group('the focus can be seen', () {
+    Future<void> show(
+      WidgetTester tester,
+      FocusHighlightStrategy strategy,
+    ) async {
+      FocusManager.instance.highlightStrategy = strategy;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: tvFocusTheme(),
+          home: Column(
+            children: [
+              FilledButton(
+                autofocus: true,
+                onPressed: () {},
+                child: const Text('filled'),
+              ),
+              OutlinedButton(onPressed: () {}, child: const Text('outlined')),
+              TextButton(onPressed: () {}, child: const Text('text')),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'each kind of button has a thick ring while it is focused, and only then',
+      (tester) async {
+        await show(tester, FocusHighlightStrategy.alwaysTraditional);
+        List<double> widths() => [
+          for (final side in [
+            _sideOf<FilledButton>(tester, 'filled'),
+            _sideOf<OutlinedButton>(tester, 'outlined'),
+            _sideOf<TextButton>(tester, 'text'),
+          ])
+            side.style == BorderStyle.none ? 0 : side.width,
+        ];
+        expect(widths(), [4, 1, 0]);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(widths(), [0, 4, 0]);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(widths(), [0, 1, 4]);
+      },
+    );
+
+    testWidgets('with touch a focused button has no ring', (tester) async {
+      await show(tester, FocusHighlightStrategy.alwaysTouch);
+      expect(_sideOf<FilledButton>(tester, 'filled').style, BorderStyle.none);
+    });
+  });
+
   group('AddHostScreen on a TV', () {
     testWidgets('opens with focus on its primary action, Add from phone', (tester) async {
       final (store, controller) = await _addHostHarness();
@@ -373,6 +444,27 @@ void main() {
   });
 
   group('the host screen', () {
+    testWidgets('the focus starts on Open of the first web service, its primary action', (tester) async {
+      final h = await _started();
+      final screen = HostScreen(controller: h.controller, store: h.store, hostId: h.hostId, onOpenService: (_) {});
+      await _pump(tester, _app(screen));
+      h.host.deliver(
+        encode(
+          ServicesEvent(
+            host: _hostName,
+            list: const [ServiceEntry(name: 'web', kind: 1), ServiceEntry(name: 'films', kind: 1)],
+            ports: const [PortBinding(service: 'web', port: 8443), PortBinding(service: 'films', port: 8444)],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final open = find.descendant(
+        of: find.ancestor(of: find.text('web'), matching: find.byType(ServiceTile)),
+        matching: find.widgetWithText(TextButton, 'Open'),
+      );
+      expect(_focusWithin(open), isTrue);
+    });
+
     // Test case 2: arrows move between tiles and their buttons, and select presses.
     testWidgets('arrows move between tiles and their buttons, and select presses', (tester) async {
       _tallSurface(tester);

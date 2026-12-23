@@ -37,11 +37,14 @@ const (
 
 // Handshake flags: bit 0 stream resume, bit 1 lan present, bit 2 unordered datagrams, bit 5 (value 32)
 // lan discovery port present, bit 6 (value 64) the session came through the relay (docs/architecture.md,
-// Encoding; decisions D39). Bits 3 (PIN) and 4 (host identity proof) are reserved for M4.
+// Encoding; decisions D39). Bit 3 (value 8): the app can answer a PIN, and from the host, the key wants one. Bit 4
+// (value 16): the app checks a host identity, and from the host, the identity proof ends the handshake.
 const (
 	FlagResume        = 1
 	FlagLAN           = 2
 	FlagDatagrams     = 4
+	FlagPIN           = 8
+	FlagIdentity      = 16
 	FlagDiscoveryPort = 32
 	FlagRelayed       = 64
 )
@@ -62,12 +65,21 @@ type LAN struct {
 	DiscoveryPort uint64
 }
 
-// Handshake is the first frame each side sends when the channel opens.
+// Identity is the host's identity proof (docs/designs/identity-pinning.md): its Ed25519 public key and its
+// signature over the session.
+type Identity struct {
+	Key   [32]byte
+	Proof [64]byte
+}
+
+// Handshake is the first frame each side sends when the channel opens. Identity goes with FlagIdentity, from the host
+// only: an app sets the flag and carries none.
 type Handshake struct {
 	Version  uint64
 	Flags    uint64
 	Services []Service
 	LAN      *LAN
+	Identity *Identity
 }
 
 // Open is message 0: the app opens a stream to a service.
@@ -142,7 +154,17 @@ type Datagram struct {
 	Payload []byte
 }
 
-// Index returns the message index, 0 to 10, of m, which must be one of the message structs. It
+// PIN is message 11: the app answers a host whose key wants a PIN. It is a secret, never logged.
+type PIN struct {
+	PIN string
+}
+
+// PINRefused is message 12: the PIN was wrong, or the host does not look at one yet. Wait is the seconds until it does.
+type PINRefused struct {
+	Wait uint64
+}
+
+// Index returns the message index, 0 to 12, of m, which must be one of the message structs. It
 // panics for any other value.
 func Index(m any) int {
 	switch m.(type) {
@@ -168,6 +190,10 @@ func Index(m any) int {
 		return 9
 	case Datagram:
 		return 10
+	case PIN:
+		return 11
+	case PINRefused:
+		return 12
 	}
 	panic("protocol: Index of a value that is not a message")
 }
@@ -220,6 +246,10 @@ func Encode(m any) ([]byte, error) {
 	case Datagram:
 		e.Uint(m.Flow)
 		e.Buffer(m.Payload)
+	case PIN:
+		e.String(m.PIN)
+	case PINRefused:
+		e.Uint(m.Wait)
 	default:
 		return nil, ErrInvalid
 	}
@@ -227,7 +257,7 @@ func Encode(m any) ([]byte, error) {
 }
 
 // Decode returns the message with the given index, decoded from b, the frame without the index. An
-// index outside 0 to 10 is ErrInvalid.
+// index outside 0 to 12 is ErrInvalid.
 func Decode(index int, b []byte) (any, error) {
 	r := reader{d: compact.NewDecoder(b)}
 	var m any
@@ -254,6 +284,10 @@ func Decode(index int, b []byte) (any, error) {
 		m = Flow{Flow: r.uint(), Service: r.str(), Payload: r.buffer()}
 	case 10:
 		m = Datagram{Flow: r.uint(), Payload: r.buffer()}
+	case 11:
+		m = PIN{PIN: r.str()}
+	case 12:
+		m = PINRefused{Wait: r.uint()}
 	default:
 		return nil, ErrInvalid
 	}
@@ -264,7 +298,8 @@ func Decode(index int, b []byte) (any, error) {
 }
 
 // EncodeHandshake returns the frame of h. The lan fields are written only when FlagLAN is set; a nil
-// LAN then writes an empty one. The discovery port follows the port only when FlagDiscoveryPort is set too.
+// LAN then writes an empty one. The discovery port follows the port only when FlagDiscoveryPort is set too. The
+// identity comes last, when FlagIdentity is set and h has one.
 func EncodeHandshake(h Handshake) []byte {
 	var e compact.Encoder
 	e.Uint(h.Version)
@@ -281,11 +316,16 @@ func EncodeHandshake(h Handshake) []byte {
 			e.Uint(lan.DiscoveryPort)
 		}
 	}
+	if h.Flags&FlagIdentity != 0 && h.Identity != nil {
+		e.Fixed(h.Identity.Key[:])
+		e.Fixed(h.Identity.Proof[:])
+	}
 	return e.Bytes()
 }
 
 // DecodeHandshake decodes a handshake frame from b. The lan fields are read only when FlagLAN is set, and
-// the discovery port only when FlagDiscoveryPort is set too.
+// the discovery port only when FlagDiscoveryPort is set too. The identity is read when FlagIdentity is set and the
+// frame has bytes left: an app's handshake sets the flag and ends there.
 func DecodeHandshake(b []byte) (Handshake, error) {
 	r := reader{d: compact.NewDecoder(b)}
 	h := Handshake{Version: r.uint(), Flags: r.uint(), Services: r.services()}
@@ -295,6 +335,12 @@ func DecodeHandshake(b []byte) (Handshake, error) {
 			lan.DiscoveryPort = r.uint()
 		}
 		h.LAN = lan
+	}
+	if h.Flags&FlagIdentity != 0 && r.err == nil && r.d.Done() != nil {
+		id := &Identity{}
+		r.fixed(id.Key[:])
+		r.fixed(id.Proof[:])
+		h.Identity = id
 	}
 	if err := r.finish(); err != nil {
 		return Handshake{}, err
@@ -401,10 +447,15 @@ func (r *reader) data() []byte {
 
 func (r *reader) token() [16]byte {
 	var t [16]byte
-	b, err := r.d.Fixed(len(t))
-	r.fail(err)
-	copy(t[:], b)
+	r.fixed(t[:])
 	return t
+}
+
+// fixed fills dst with the next len(dst) bytes.
+func (r *reader) fixed(dst []byte) {
+	b, err := r.d.Fixed(len(dst))
+	r.fail(err)
+	copy(dst, b)
 }
 
 // kind reads a service kind, which is 0 to 4. It is checked before narrowing to Kind.

@@ -1,18 +1,17 @@
 // Ported from dht-rpc 6.27.0 index.js (_natAdd, _updateNetworkState, _checkIfFirewalled) and from
 // nat-sampler 1.0.1 index.js, MIT License, Copyright (c) 2021 Mathias Buus.
 //
-// NAT sampling: the addresses that peers report for us, and the pings that reach our listening port. A
-// New node with Ephemeral false probes its port before ready, and becomes persistent when the probe
-// passes. Not ported: upstream's adaptive re-check of an ephemeral node, and its separate client socket.
-// The IO has one socket, so the probe's replies stand in for the pings that upstream reads from its
-// server socket. A NAT that blocks unsolicited packets can still pass this check, because the probe
-// opens the mapping itself.
+// NAT sampling: the addresses that peers report for us, and whether our listening port is open to nodes it
+// has not contacted. Every node probes that once, at start, from a second socket (probePort); a New node with
+// Ephemeral false becomes persistent when the probe passes. Not ported: upstream's adaptive re-check of an
+// ephemeral node, and its client socket, which stays in use while a node is firewalled: here the listening
+// socket carries all traffic after the probe.
 package dhtrpc
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
-	"sync"
 
 	"github.com/andrewloable/HoleBridge/pears/dhtrpc/table"
 )
@@ -21,7 +20,7 @@ import (
 type NATInfo struct {
 	Host       string // the IPv4 host that peers report for us; "" until the samples name one
 	Port       int    // the port that peers report; 0 when the NAT maps the port randomly
-	Firewalled bool   // true until a ping from outside reaches our listening port
+	Firewalled bool   // true until the start-up probe finds our listening port open
 	Randomized bool   // the host is consistent, but the port is not
 }
 
@@ -44,7 +43,7 @@ type natSampler struct {
 	top       int             // the next slot of the ring of 32 samples
 	samples   []*natSample    // the ring: an address sample and a port-0 sample per add
 	a, b      *natSample      // the most hit sample with a port, and the most hit with port 0
-	pings     map[string]bool // hosts whose pings reached the listening port
+	pings     map[string]bool // hosts whose pings reached the listening port, though it had not sent to them
 }
 
 // natSample is one sampled address and how many samples matched it.
@@ -139,58 +138,40 @@ func (s *natSampler) info() NATInfo {
 	}
 }
 
-// natCheck asks up to five table nodes, or the bootstrap nodes when the table has fewer, to ping our
-// listening port (PING_NAT), as upstream's _checkIfFirewalled does. It returns the sampler of their
-// replies, and true when the replies name our listening port at the address that our own samples name.
-func (n *Node) natCheck() (*natSampler, bool) {
+// probePort asks the bootstrap nodes to answer a PING_NAT to our listening port, as upstream's _checkIfFirewalled does,
+// and returns the sampler of the answers that arrive there, or nil when none does. The requests leave from a second
+// socket, and it must run before the listening socket sends anything: a NAT or firewall lets in whatever comes from an
+// address the port has sent to, so only then does an answer show that the port is open to everyone. One send per node
+// is enough, since one answer is; behind a NAT the probe takes requestWait.
+func (n *Node) probePort() *natSampler {
+	if len(n.boot) == 0 {
+		return nil
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: n.local.IP})
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
 	n.mu.Lock()
-	cur := n.nat.info()
-	port := n.nat.listen
-	var addrs []*net.UDPAddr
-	for _, nd := range n.table.Closest(n.id, 5) {
-		addrs = append(addrs, udpOf(nd))
-	}
+	rpc := n.rpc
 	n.mu.Unlock()
-	if len(addrs) < 5 {
-		addrs = append(addrs, n.boot...)
-	}
-	if len(addrs) == 0 || cur.Host == "" || cur.Port == 0 {
-		return nil, false
-	}
-
-	val := binary.LittleEndian.AppendUint16(nil, uint16(port))
-	probe := newNATSampler(port)
-	var (
-		mu    sync.Mutex
-		count int
-		wg    sync.WaitGroup
-	)
-	for _, a := range addrs {
-		wg.Add(1)
+	req := Request{Internal: true, Command: cmdPingNAT, Value: binary.LittleEndian.AppendUint16(nil, uint16(n.local.Port))}
+	answers := make(chan *Response, len(n.boot))
+	for _, b := range n.boot {
 		go func() {
-			defer wg.Done()
-			resp, err := n.request(a, Request{Internal: true, Command: cmdPingNAT, Value: val})
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			count++
-			probe.add(resp.To.Host.String(), int(resp.To.Port))
-			probe.unsolicitedPing(a.IP.String())
+			resp, _ := rpc.requestFrom(context.Background(), conn, b, req, 0, nil)
+			answers <- resp
 		}()
 	}
-	wg.Wait()
-
-	need := 1
-	if len(addrs) >= 5 {
-		need = 3
+	for range n.boot {
+		if resp := <-answers; resp != nil {
+			probe := newNATSampler(n.local.Port)
+			probe.add(resp.To.Host.String(), int(resp.To.Port))
+			probe.unsolicitedPing(resp.From.IP.String())
+			return probe
+		}
 	}
-	pi := probe.info()
-	if count < need || pi.Firewalled || pi.Host != cur.Host {
-		return nil, false
-	}
-	return probe, true
+	return nil
 }
 
 // becomePersistent moves the node to the id of the address that nat names, and keeps the nodes in its

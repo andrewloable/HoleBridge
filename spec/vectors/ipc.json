@@ -107,9 +107,11 @@
             "port": 22
           }
         ],
-        "bind": "127.0.0.1"
+        "bind": "127.0.0.1",
+        "identity": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "pin": "48151623"
       },
-      "hex": "01010b6c6976696e672d726f6f6d09374b514d3458395452000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f010a3139322e302e322e3130fd2823fd1c6b0203776562fd901f0373736816093132372e302e302e31"
+      "hex": "01010b6c6976696e672d726f6f6d09374b514d3458395452000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f010a3139322e302e322e3130fd2823fd1c6b0203776562fd901f0373736816093132372e302e302e314030336131303762666633636531306265316437306464313865373462633039393637653464363330396261353064356631646463383636343132353533316238083438313531363233"
     },
     {
       "name": "connect 2",
@@ -125,9 +127,11 @@
           "discoveryPort": 0
         },
         "ports": [],
-        "bind": "0.0.0.0"
+        "bind": "0.0.0.0",
+        "identity": "",
+        "pin": ""
       },
-      "hex": "0102066f666669636509484a4b4d4e50515253ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000007302e302e302e30"
+      "hex": "0102066f666669636509484a4b4d4e50515253ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000007302e302e302e300000"
     },
     {
       "name": "close 1",
@@ -560,6 +564,50 @@
         "discoveryPort": 0
       },
       "hex": "6d00066f6666696365000000"
+    },
+    {
+      "name": "identity 1",
+      "type": 110,
+      "id": 0,
+      "value": {
+        "host": "living-room",
+        "identity": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "trusted": true
+      },
+      "hex": "6e000b6c6976696e672d726f6f6d403033613130376266663363653130626531643730646431386537346263303939363765346436333039626135306435663164646338363634313235353331623801"
+    },
+    {
+      "name": "identity 2",
+      "type": 110,
+      "id": 0,
+      "value": {
+        "host": "office",
+        "identity": "",
+        "trusted": false
+      },
+      "hex": "6e00066f66666963650000"
+    },
+    {
+      "name": "pin 1",
+      "type": 111,
+      "id": 0,
+      "value": {
+        "host": "living-room",
+        "wrong": false,
+        "wait": 0
+      },
+      "hex": "6f000b6c6976696e672d726f6f6d0000"
+    },
+    {
+      "name": "pin 2",
+      "type": 111,
+      "id": 0,
+      "value": {
+        "host": "office",
+        "wrong": true,
+        "wait": 60
+      },
+      "hex": "6f00066f6666696365013c"
     }
   ]
 }

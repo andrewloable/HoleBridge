@@ -57,7 +57,7 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 
 | Type | Name | Body |
 |---|---|---|
-| 1 | `connect` | `host` string; `key` string; `appKey` fixed32; `lan` struct of `addresses` (array of string), `port` (uint) and `discoveryPort` (uint); `ports` array of struct of `service` (string) and `port` (uint); `bind` string |
+| 1 | `connect` | `host` string; `key` string; `appKey` fixed32; `lan` struct of `addresses` (array of string), `port` (uint) and `discoveryPort` (uint); `ports` array of struct of `service` (string) and `port` (uint); `bind` string; `identity` string; `pin` string |
 | 2 | `close` | `host` string |
 | 3 | `status` | `host` string |
 | 4 | `relay` | `key` string; `appKey` fixed32 |
@@ -76,7 +76,14 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
   ([cli](../docs/cli.md)). An empty `lan` means no LAN address is known. `lan` is the block the app saved from the
   lan event (or none), so the search can probe the host's LAN address on the discovery port; 0 means unknown.
   The engine also keeps the block of the host's latest handshake, so its next search uses it without a new connect.
+- `identity` is the host's pinned identity, 64 lowercase hex digits, or empty when the app has none yet. The engine holds
+  the host to it, or to the first one the host proves, until `close` ([identity](../docs/security.md#the-hosts-identity)).
+  `pin` is the key's PIN, or empty: a secret. A connect that another server answers replies `ok` false with
+  `HB-IDENTITY-CHANGED`, and one that needs a PIN with `HB-PIN-REQUIRED` or `HB-PIN-WRONG`; the `identity` or `pin` event
+  that says more comes first. These three end the search, as `HB-VERSION-MISMATCH` does.
 - `connect` for a `host` that is already connected replies `ok` false with `HB-USAGE` and changes nothing.
+  The exception is a host whose search ended with one of those four codes: the new `connect` replaces it and
+  starts a fresh search.
   A rename is a `close`, then a `connect` under the new name.
 - `close` ends the host's session and listeners and unregisters the host. It replies `ok` even for a host
   that is not connected.
@@ -106,6 +113,8 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 | 107 | `handoff.code` | `link` string | after `handoff.listen` |
 | 108 | `handoff.received` | `name` string; `key` string; `appKey` fixed32 | when the TV accepts a box |
 | 109 | `lan` | `host` string; `addresses` array of string; `port` uint; `discoveryPort` uint | when a handshake carries the host's LAN addresses (its `lan` flag); `discoveryPort` is 0 when the handshake has none, or when it is not 1 to 65535 |
+| 110 | `identity` | `host` string; `identity` string; `trusted` bool | `trusted` true: the host proved an identity and the app had pinned none, so the app pins this one. `trusted` false: the host was refused; `identity` is the one it proved, or empty when it proved none |
+| 111 | `pin` | `host` string; `wrong` bool; `wait` uint | the host wants a PIN: `wrong` false when it was sent none, true when it refused the one it was sent; `wait` is the seconds until it looks at another one, 0 for at once |
 
 - `status`: `sessions` is 0 or 1, since one session per app and host is the rule ([decisions](../docs/decisions.md) D4).
   `streams` and `flows` count the open TCP streams and UDP flows on the session. `bytesIn` and `bytesOut`
@@ -118,7 +127,7 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 
 The table is append-only. Requests are 1 to 99, events 100 and up, and the reply is 0. Once a number
 is committed it is never renamed, renumbered or reused. A new request takes the next free number from
-10, and a new event the next from 110. `gen/ipc.js` checks the ranges and that no number repeats.
+11, and a new event the next from 112. `gen/ipc.js` checks the ranges and that no number repeats.
 
 ## Rules for strings
 

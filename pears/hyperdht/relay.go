@@ -71,6 +71,7 @@ type relayedStream struct {
 	wrote     atomic.Bool // CloseWrite has run
 	readEnded atomic.Bool // a read has failed or reached the end of the peer's writes
 	once      sync.Once
+	own       atomic.Pointer[dhtPunchSocket] // the birthday socket the stream has moved to (directUpgrade), which closes with it
 }
 
 // release closes the relay connection, once.
@@ -104,7 +105,11 @@ func (r *relayedStream) CloseWrite() error {
 // Close closes the stream and the relay connection.
 func (r *relayedStream) Close() error {
 	r.release()
-	return r.Stream.Close()
+	err := r.Stream.Close()
+	if own := r.own.Load(); own != nil {
+		own.closeSocket()
+	}
+	return err
 }
 
 // newRelayOffer asks the policy once, with force, and returns the offer for the relay it names, with a new

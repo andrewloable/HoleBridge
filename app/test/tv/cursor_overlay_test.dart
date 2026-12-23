@@ -32,6 +32,7 @@ const _step = Duration(milliseconds: 20);
 class _FakeCursorController implements CursorController {
   final List<Offset> taps = [];
   final List<double> scrolls = [];
+  final List<Offset> scrollPositions = [];
 
   @override
   Future<void> tap(Offset position) async {
@@ -39,8 +40,9 @@ class _FakeCursorController implements CursorController {
   }
 
   @override
-  Future<void> scroll(double dy) async {
+  Future<void> scroll(double dy, Offset position) async {
     scrolls.add(dy);
+    scrollPositions.add(position);
   }
 }
 
@@ -383,6 +385,11 @@ void main() {
         reason:
             'a long press on down scrolls down, with positive amounts: ${controller.scrolls}',
       );
+
+      // The pointer has stopped, and each scroll goes to what is under it.
+      expect(controller.scrollPositions.toSet(), {
+        tester.getCenter(find.byKey(_pointerKey)) - tester.getTopLeft(find.byType(CursorOverlay)),
+      });
 
       // A long press on up scrolls up, with negative amounts.
       final scrollsBeforeUp = controller.scrolls.length;

@@ -19,7 +19,8 @@ import (
 // errorsURL is the errors page each error's More line links to (docs/cli.md, exit codes).
 const errorsURL = "https://holebridge.app/errors"
 
-// helpText is printed by --help. It lists the commands of docs/cli.md#commands.
+// helpText is printed by --help. It lists the commands of docs/cli.md#commands. The relay commands are left out: they
+// work, but the relay is not part of the first release (docs/decisions.md, D42).
 const helpText = `Usage: holebridge [global options] <command> [arguments]
 
 Commands:
@@ -28,10 +29,12 @@ Commands:
   holebridge service add <name> <target> [--kind https|http|tcp|udp] [--idle <duration>]
   holebridge service rm <name>
   holebridge service ls
-  holebridge key [--rotate | --set <key>]
+  holebridge key [--rotate [--strong] | --set <key>]
+  holebridge key add <name> --services <a,b> [--strong] [--expires <duration>]
+  holebridge key show <name>
+  holebridge key ls
+  holebridge key rm <name>
   holebridge app-key [--new | --rotate | --set <hex>]
-  holebridge relay [--new-key | --bootstrap <host:port,...>]
-  holebridge relay check <relay-key-file> [--bootstrap <host:port,...>]
   holebridge status
   holebridge service-install (Windows only)
   holebridge service-uninstall (Windows only)

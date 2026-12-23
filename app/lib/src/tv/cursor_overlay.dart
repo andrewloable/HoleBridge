@@ -15,8 +15,9 @@ abstract interface class CursorController {
   /// the WebView exactly, so these are also the WebView's own coordinates.
   Future<void> tap(Offset position);
 
-  /// Scrolls the page by [dy] logical pixels. A positive [dy] scrolls down, a negative one scrolls up.
-  Future<void> scroll(double dy);
+  /// Scrolls what is at [position] (as in [tap]) by [dy] logical pixels: the page, or a scrolling panel in it. A
+  /// positive [dy] scrolls down, a negative one scrolls up.
+  Future<void> scroll(double dy, Offset position);
 }
 
 /// A pointer over [child] (the WebView), driven by the remote's keys through [controller].
@@ -185,7 +186,7 @@ class _CursorOverlayState extends State<CursorOverlay>
     if (direction.dy != 0 && _held >= widget.longPressDelay) {
       // A long press on up or down: the page scrolls, and the pointer stays where it is.
       final dy = direction.dy * _scrollSpeed * seconds;
-      if (dy != 0) unawaited(widget.controller.scroll(dy));
+      if (dy != 0) unawaited(widget.controller.scroll(dy, _centre));
       return;
     }
 

@@ -227,6 +227,26 @@ func (d *DHT) remoteAddress() *net.UDPAddr {
 	return &net.UDPAddr{IP: ip, Port: nat.Port}
 }
 
+// maxLANAddresses keeps a machine with many container bridges from filling the handshake reply.
+const maxLANAddresses = 8
+
+// lanAddresses returns the private addresses this node listens on, in the order of the machine's interfaces. A server
+// names them to the clients it admits, as upstream's does (shareLocalAddress): a client behind the same router pings
+// the one nearest to its own, and connects there. That works where the router does not loop a punch back.
+func (d *DHT) lanAddresses() []Address {
+	bound, ok := d.node.Socket().Raw().LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return nil
+	}
+	var out []Address
+	for _, a := range localAddresses(bound) {
+		if a.Host.IsPrivate() && len(out) < maxLANAddresses {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // newStream returns a UDX stream on the node's socket, with a random local id that is not zero, since zero
 // means no stream in a handshake reply. The stream is not connected.
 func (d *DHT) newStream() *udx.Stream {

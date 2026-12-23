@@ -176,7 +176,9 @@ const REQUESTS = [
       ['appKey', fixed32],
       ['lan', LAN],
       ['ports', c.array(PORT)],
-      ['bind', c.string]
+      ['bind', c.string],
+      ['identity', c.string],
+      ['pin', c.string]
     ])
   },
   { type: 2, name: 'close', enc: struct([['host', c.string]]) },
@@ -297,6 +299,24 @@ const EVENTS = [
       ['addresses', c.array(c.string)],
       ['port', c.uint],
       ['discoveryPort', c.uint]
+    ])
+  },
+  {
+    type: 110,
+    name: 'identity',
+    enc: struct([
+      ['host', c.string],
+      ['identity', c.string],
+      ['trusted', bool]
+    ])
+  },
+  {
+    type: 111,
+    name: 'pin',
+    enc: struct([
+      ['host', c.string],
+      ['wrong', bool],
+      ['wait', c.uint]
     ])
   }
 ]

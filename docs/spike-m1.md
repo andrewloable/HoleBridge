@@ -484,3 +484,26 @@ Mbit/s on 127.0.0.1. Medians per suite pass: the `-count=1` run, then the three 
 
 `interop/udx_test.go` (the four tests above), `interop/js/udx-peer.js` (the JS peer). The
 throughput table is printed by TestUDX_Throughput; it is copied here by hand.
+
+## NAT lab (simulated networks)
+
+Run on 2026-12-23 with `interop/natlab/run.sh`. It runs the real host and the real app engine in Linux network
+namespaces: a home server behind its router and a carrier NAT, and a client at home, on a guest network at home, or
+away. It answers the questions of four device spikes (LAN route, lazy connect, stream resume, relay fallback) as far
+as a simulation can. Real devices and networks are checked with the [checklist](real-network-checklist.md).
+
+| Question | Limit | Measured |
+|---|---|---|
+| The LAN search finds a host that changed its address, at .2 and at .250 of the /24 | 20 of 20, 2 s | 20 of 20 each; slowest 0.5 s and 1.3 s |
+| A first connect at home, and one from a guest network of the same router, where a punch cannot loop back | connects | direct, 0.1 s; both failed before the host named its private addresses |
+| Cold connects from a link with 60 ms delay each way, 20 ms jitter and 1% loss | 95%, p50 10 s, p95 20 s | 50 of 50; p50 0.7 s, p95 0.9 s |
+| A stream while the client leaves the house and comes back, 20 switches | 90% recover, p50 5 s, p95 15 s, no byte lost | 20 of 20, every byte; p50 3.1 s, p95 6.8 s |
+| One end changes ports at random, no relay | recorded | 8 of 8 connect directly, either end |
+| Both ends change ports at random, no relay | recorded | never connects |
+| Both ends change ports at random, with a relay | connects | relay, 0.2 s |
+
+### Caveats
+
+- A simulated NAT is iptables masquerading, with or without random ports. Real carrier NATs differ.
+- The test DHT is local, so a lookup is faster than on the public one.
+- It says nothing about a slow TV box: throughput, CPU and the cost of key derivation need the device.

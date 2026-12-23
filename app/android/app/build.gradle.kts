@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// The release signing key: android/key.properties, git-ignored (key.properties.example).
+val signingKey = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use(::load)
 }
 
 android {
@@ -15,7 +23,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "app.holebridge.holebridge"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -49,11 +56,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (!signingKey.isEmpty) {
+            create("release") {
+                storeFile = rootProject.file(signingKey.getProperty("storeFile"))
+                storePassword = signingKey.getProperty("storePassword")
+                keyAlias = signingKey.getProperty("keyAlias")
+                keyPassword = signingKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without key.properties a release build has the debug key, so `flutter run --release` works. Stores
+            // refuse it, and app-release.yml checks the signer before it uploads anything.
+            signingConfig = signingConfigs.getByName(if (signingKey.isEmpty) "debug" else "release")
         }
     }
 }
@@ -74,6 +92,12 @@ dependencies {
     // The WebView shim (webview/AndroidWebViewOps.kt): profiles and WebViewCompat. The plugin's own copy is not on
     // the app's compile classpath. Same version as webview_flutter_android 4.14.1 uses (THIRD_PARTY_NOTICES.md).
     implementation("androidx.webkit:webkit:1.15.0")
+    // Scan QR (scanner/): CameraX shows the camera and hands over the frames, ZXing reads the code (D43). Pinned
+    // exactly (THIRD_PARTY_NOTICES.md).
+    implementation("androidx.camera:camera-camera2:1.6.1")
+    implementation("androidx.camera:camera-lifecycle:1.6.1")
+    implementation("androidx.camera:camera-view:1.6.1")
+    implementation("com.google.zxing:core:3.5.4")
     // Instrumented tests only; not in the release APK. Pinned exactly, at the versions Flutter's integration_test
     // already puts on the debug runtime classpath (runner 1.3.0): AGP keeps the test classpath consistent with it.
     // androidx.test:core (ActivityScenario) is left out: its 1.3.0 manifest fails the Android 12 exported check, and

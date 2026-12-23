@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import app.holebridge.holebridge.scanner.QrScannerPlugin
 import app.holebridge.holebridge.vpn.ActivityVpnHost
 import app.holebridge.holebridge.vpn.VpnChannel
 import app.holebridge.holebridge.webview.WebViewShimPlugin
@@ -30,6 +31,8 @@ class MainActivity : FlutterActivity() {
         }.attach(flutterEngine.dartExecutor.binaryMessenger)
         // The "holebridge/webview" shim: per-service WebView profiles and the trusted tap (D40).
         flutterEngine.plugins.add(WebViewShimPlugin())
+        // The camera view of Scan QR (D43).
+        flutterEngine.plugins.add(QrScannerPlugin())
     }
 
     @Suppress("DEPRECATION") // onActivityResult: the only result route for a FlutterActivity.

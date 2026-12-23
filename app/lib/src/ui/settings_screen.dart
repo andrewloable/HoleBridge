@@ -1,4 +1,4 @@
-// The settings screen (docs/cli.md#the-app, Settings): the relay key, VPN mode (Android only), Share with my
+// The settings screen (docs/cli.md#the-app, Settings): the relay key (not in the first release), VPN mode (Android only), Share with my
 // network for each host, and the Diagnostics row. Every engine request goes through AppController
 // (setRelayKey, setShared), so the controller stays the one owner of them.
 import 'dart:async';
@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import '../app_controller.dart';
+import '../desktop/tray.dart';
 import '../engine/ipc_codec.dart' show IpcDesync;
 import '../keys/normalize.dart' show KeyFormatException;
 import '../store/host_store.dart';
@@ -19,6 +20,7 @@ import 'error_view.dart';
 const _relayKeyField = Key('relay-key-field');
 const _relaySave = Key('relay-save');
 const _vpnModeSwitch = Key('vpn-mode-switch');
+const _loginSwitch = Key('start-at-login-switch');
 const _diagnosticsRow = Key('diagnostics-row');
 const _shareWarningConfirm = Key('share-warning-confirm');
 const _shareWarningCancel = Key('share-warning-cancel');
@@ -27,6 +29,7 @@ Key _shareSwitch(String hostId) => Key('share-$hostId');
 const _engineNotice = 'The app engine did not answer. Try again.';
 const _vpnFailedNotice = 'VPN mode could not be changed. Try again.';
 const _vpnRefusedNotice = 'VPN mode needs your approval. Turn it on again to approve it.';
+const _loginRefusedNotice = 'The system did not change this. On a Mac, look under Login Items in System Settings.';
 const _relayInvalid = 'Not a valid key. A key is 9 symbols from 0 to 9 and A to Z, except U.';
 
 /// Whether [error] is an engine failure: the engine is not running (StateError), did not answer in time
@@ -48,6 +51,8 @@ class SettingsScreen extends StatefulWidget {
     required this.store,
     required this.vpn,
     required this.onOpenDiagnostics,
+    this.showRelay = false,
+    this.desktop,
     super.key,
   });
 
@@ -62,6 +67,12 @@ class SettingsScreen extends StatefulWidget {
 
   /// Opens the diagnostics screen.
   final VoidCallback onOpenDiagnostics;
+
+  /// Shows the Relay setting. The app leaves it off: the relay is not part of the first release (docs/decisions.md, D42).
+  final bool showRelay;
+
+  /// Start at login, whose switch is shown on desktop only. Null hides it.
+  final DesktopShell? desktop;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -125,12 +136,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
       shared[host.id] = await widget.store.shared(host.id);
     }
     final relaySet = (await widget.store.relayKey()) != null;
+    final atLogin = await widget.desktop?.startAtLogin() ?? false;
     if (!mounted) return;
     setState(() {
       _hosts = hosts;
       _shared.addAll(shared);
       _relaySet = relaySet;
+      _atLogin = atLogin;
       _loaded = true;
+    });
+  }
+
+  /// Whether the app starts at login, as the system says it.
+  bool _atLogin = false;
+
+  /// Whether the system did not take the last change of Start at login.
+  bool _loginRefused = false;
+
+  Future<void> _changeLogin(bool on) async {
+    await widget.desktop!.setStartAtLogin(on);
+    final now = await widget.desktop!.startAtLogin();
+    if (!mounted) return;
+    setState(() {
+      _atLogin = now;
+      _loginRefused = now != on;
     });
   }
 
@@ -276,54 +305,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Text('Relay', style: text.titleMedium),
-                const SizedBox(height: 4),
-                Text(_relaySet ? 'A relay key is set.' : 'No relay key is set.'),
-                const SizedBox(height: 8),
-                TextField(
-                  key: _relayKeyField,
-                  controller: _relayField,
-                  // The relay key is a secret: the text is hidden as it is typed, and the stored key is never shown.
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  textInputAction: TextInputAction.done,
-                  // Done on a field with no text changes nothing. Only the Save button removes the stored key.
-                  onSubmitted: (text) {
-                    if (text.trim().isNotEmpty) unawaited(_saveRelay());
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Relay key',
-                    hintText: 'XXX-XXX-XXX',
-                    helperText:
-                        'Needed only when both ends are on networks that cannot hole-punch. '
-                        'Save an empty field to remove the key.',
-                    errorText: _relayError,
-                    border: const OutlineInputBorder(),
+                if (widget.showRelay) ...[
+                  Text('Relay', style: text.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(_relaySet ? 'A relay key is set.' : 'No relay key is set.'),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: _relayKeyField,
+                    controller: _relayField,
+                    // The relay key is a secret: the text is hidden as it is typed, and the stored key is never shown.
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    textInputAction: TextInputAction.done,
+                    // Done on a field with no text changes nothing. Only the Save button removes the stored key.
+                    onSubmitted: (text) {
+                      if (text.trim().isNotEmpty) unawaited(_saveRelay());
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Relay key',
+                      hintText: 'XXX-XXX-XXX',
+                      helperText:
+                          'Needed only when both ends are on networks that cannot hole-punch. '
+                          'Save an empty field to remove the key.',
+                      errorText: _relayError,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  key: _relaySave,
-                  onPressed: _relayBusy ? null : _saveRelay,
-                  child: const Text('Save'),
-                ),
-                if (_relayBusy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 12),
-                    child: LinearProgressIndicator(),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    key: _relaySave,
+                    onPressed: _relayBusy ? null : _saveRelay,
+                    child: const Text('Save'),
                   ),
-                if (_relayNotice != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(_relayNotice!),
-                  ),
-                if (_relayCode != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: ErrorView(_relayCode!, ''),
-                  ),
-                const SizedBox(height: 24),
+                  if (_relayBusy)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(),
+                    ),
+                  if (_relayNotice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(_relayNotice!),
+                    ),
+                  if (_relayCode != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: ErrorView(_relayCode!, ''),
+                    ),
+                  const SizedBox(height: 24),
+                ],
                 if (defaultTargetPlatform == TargetPlatform.android) ...[
                   Text('VPN mode', style: text.titleMedium),
                   SwitchListTile(
@@ -338,6 +369,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onChanged: _vpnBusy ? null : _changeVpn,
                   ),
                   if (_vpnNotice != null) Text(_vpnNotice!),
+                  const SizedBox(height: 24),
+                ],
+                if (widget.desktop != null) ...[
+                  SwitchListTile(
+                    key: _loginSwitch,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Start at login'),
+                    subtitle: const Text('HoleBridge starts when you sign in to this computer.'),
+                    value: _atLogin,
+                    onChanged: _changeLogin,
+                  ),
+                  if (_loginRefused) const Text(_loginRefusedNotice),
                   const SizedBox(height: 24),
                 ],
                 Text('Share with my network', style: text.titleMedium),
@@ -370,7 +413,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Diagnostics'),
                   subtitle: const Text(
-                    'The route, NAT type, relay status, last error code and versions.',
+                    'The route, NAT type, last error code and versions.',
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: widget.onOpenDiagnostics,

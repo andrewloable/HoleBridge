@@ -56,6 +56,12 @@ dependencies:
 
   # The tray (menu bar) icon and its menu on desktop (lib/src/desktop/tray.dart). Exact pin, no caret range.
   tray_manager: 0.5.3
+  # Closing the window to the tray, and Start at login, on desktop (lib/src/desktop/desktop.dart). Exact pins.
+  window_manager: 0.7.2
+  launch_at_startup: 0.6.0
+
+  # The native library both of them use; the app takes its single-instance lock (lib/main.dart). Exact pin.
+  nativeapi: 0.6.3
 
   # Opens the More link of an error (lib/src/ui/error_view.dart) and, in system mode, a service in the system
   # browser (lib/src/app.dart). Exact pin, no caret range.
@@ -91,6 +97,12 @@ dev_dependencies:
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
+
+# nativeapi compiles its C++ library with the app. Phones and TVs do not use it.
+hooks:
+  user_defines:
+    cnativeapi:
+      skip_platforms: [android, ios]
 
 # The following section is specific to Flutter packages.
 flutter:

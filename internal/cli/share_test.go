@@ -11,8 +11,7 @@ import (
 	"github.com/andrewloable/HoleBridge/internal/errs"
 )
 
-// The share banner starts with the Sharing line, then the key block, the LAN and Internet lines and, since a share
-// has no relay, "Relay: none set". The share runs with LAN on and keeps nothing in the config directory: the runner
+// The share banner starts with the Sharing line, then the key block and the LAN and Internet lines. The share runs with LAN on and keeps nothing in the config directory: the runner
 // gets no directory.
 func TestShareBannerHasTheHostLinesAndNoRelay(t *testing.T) {
 	interruptedHost(t)
@@ -35,10 +34,11 @@ func TestShareBannerHasTheHostLinesAndNoRelay(t *testing.T) {
 	if qrBlockLines(stdout) == 0 {
 		t.Error("the share banner has no QR block")
 	}
-	for _, want := range []string{"LAN: listening on 192.0.2.10", "Relay: none set"} {
-		if !lineHas(stdout, want) {
-			t.Errorf("stdout has no line %q: %q", want, stdout)
-		}
+	if want := "LAN: listening on 192.0.2.10"; !lineHas(stdout, want) {
+		t.Errorf("stdout has no line %q: %q", want, stdout)
+	}
+	if strings.Contains(stdout, "Relay") {
+		t.Errorf("a share has no relay, but stdout names one: %q", stdout)
 	}
 	reqs := fake.requests()
 	if len(reqs) != 1 {
@@ -71,6 +71,36 @@ func TestShareBannerWithholdsTheKeyWhenStdoutIsNotATerminal(t *testing.T) {
 		t.Errorf("stdout has no LAN line: %q", stdout)
 	}
 	assertNoSecret(t, "share", stdout+stderr, hex.EncodeToString(appKey[:]))
+}
+
+// The link of a share carries an application key of its own (D49): neither the deployment's nor that of another share.
+// A share reads no app.key and makes none.
+func TestShareDrawsItsOwnApplicationKey(t *testing.T) {
+	interruptedHost(t)
+	asTerminal(t)
+	dir := shortDir(t)
+	_, appKey, _ := vectors(t)
+	writeAppKey(t, dir, appKey)
+
+	seen := map[[32]byte]bool{appKey: true}
+	for _, d := range []string{dir, dir, shortDir(t)} {
+		fake := &fakeHostRunner{}
+		stdout, stderr, err := callCommand(shareWith(fake), d, "8080")
+		if err != nil {
+			t.Fatalf("%v (stderr %q)", err, stderr)
+		}
+		got := fake.requests()[0].AppKey
+		if seen[got] {
+			t.Error("a share uses an application key that was used before")
+		}
+		seen[got] = true
+		if !strings.HasSuffix(keyLinkIn(stdout), "."+hex.EncodeToString(got[:])) {
+			t.Error("the link does not carry the application key that the share runs with")
+		}
+		if _, err := os.Stat(filepath.Join(d, "app.key")); d != dir && !os.IsNotExist(err) {
+			t.Errorf("a share made app.key (stat error %v)", err)
+		}
+	}
 }
 
 // A share with no --name or --kind names its service after the port and leaves the kind to detection.

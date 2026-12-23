@@ -1,13 +1,28 @@
 # Running a relay on a VPS
 
-A relay is an optional server that you run for your own hosts and apps. It is needed only when both
-ends sit on networks that cannot hole-punch, such as mobile data on both sides
-([relay route](architecture.md#relay-route)). It forwards the encrypted session and cannot read it.
+> **Not part of the first release** ([decisions](decisions.md) D42). The commands work and are tested, but
+> `holebridge --help` does not list them, and the app has no **Settings > Relay** yet, so an app cannot
+> use a relay. This page is for the release that brings it back.
 
-This guide walks through a relay on a virtual private server (VPS). The commands are those in
-[Running a relay](cli.md#running-a-relay) and [Commands](cli.md#commands). The examples use
+A relay is an optional server that you run for your own hosts and apps. It is needed only when both
+ends sit on networks that cannot hole-punch, such as a phone on mobile data and a home server behind
+carrier NAT ([relay route](architecture.md#relay-route)). It forwards the encrypted session and cannot read it.
+
+This guide walks through a relay on a virtual private server (VPS). The examples use
 documentation addresses and names: `192.0.2.10` stands for the server's public address and
 `relay.example.com` for its name. Replace them with your own.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `holebridge relay --new-key` | Create `relay.key` in the config directory with mode `0600` (the key as `XXX-XXX-XXX` and a newline), and print the key once. |
+| `holebridge relay [--port <port>]` | Run a relay with the key in `relay.key`, on UDP port `<port>` (without it, a port the system picks at each start). |
+| `holebridge relay check <relay-key-file>` | Test a relay from another machine with the same `app.key`: a member is let in, a stranger turned away. |
+
+`relay` and `relay check` start on the public HyperDHT bootstrap nodes. `--bootstrap <host:port,...>`, or
+`HOLEBRIDGE_BOOTSTRAP`, replaces them on a private network. With a relay in `host.json` the host's banner
+and `holebridge status` print `Relay: set`. The host reads it at start, so a change takes a restart.
 
 ## What you need
 
@@ -21,10 +36,10 @@ documentation addresses and names: `192.0.2.10` stands for the server's public a
 
 ## 1. Open UDP on the server
 
-The relay asks the operating system for its UDP port when it starts, and the CLI has no port option
-yet. The port can therefore change between runs, and the firewall rule has to allow inbound UDP to
-the relay. On a server used only for the relay, allow inbound UDP in the provider's firewall and in
-the server's own firewall. Keep SSH and any other service on their own rules.
+The relay uses one UDP port. Pick it with `--port`, for example 49737, and allow inbound UDP to that
+port in the provider's firewall and in the server's own firewall. Without `--port` the operating
+system picks a port at each start, which no firewall rule can name. Leave outbound UDP open, and keep
+SSH and any other service on their own rules.
 
 ## 2. Create the keys
 
@@ -66,7 +81,7 @@ and a `relay.key` that they can read ([HB-RELAY-KEY-PERMS](errors.md#hb-relay-ke
 ## 3. Start the relay
 
 ```sh
-holebridge relay
+holebridge relay --port 49737
 ```
 
 The relay runs in the foreground until it is interrupted. It prints two lines once it has started:
@@ -97,7 +112,7 @@ Use the same relay key everywhere:
 - **Host:** add the key as the `relay` field in `host.json`, then restart `holebridge host`. The file
   holds the host key, so keep it at mode `0600` ([host.json](cli.md#configuration)).
 - **App:** open **Settings > Relay** and enter the key. It is needed only when both ends are on
-  networks that cannot hole-punch ([Settings](cli.md#the-app)).
+  networks that cannot hole-punch.
 
 If only one side has the key, or the two keys differ, the relay turns the other side away
 ([HB-RELAY-REFUSED](errors.md#hb-relay-refused)).
@@ -130,9 +145,6 @@ and exits with `0`. The two lines mean:
 - **stranger: no answer** means the check could not decide. The relay may not be running, or its UDP
   port may not be reachable. Check [step 1](#1-open-udp-on-the-server) and that `holebridge relay` is
   still running.
-
-`--bootstrap <host:port,...>` replaces the public bootstrap nodes that the relay and the check use by
-default. Use it only on a private network.
 
 ## What the relay sees
 

@@ -190,6 +190,58 @@
     "hex": "016500"
   },
   {
+    "name": "handshake-identity",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 16,
+      "services": [
+        {
+          "name": "ssh",
+          "kind": 3,
+          "port": 22,
+          "origins": []
+        }
+      ],
+      "identity": {
+        "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "proof": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    "hex": "01100103737368031600000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  },
+  {
+    "name": "handshake-identity",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 55,
+      "services": [],
+      "lan": {
+        "addresses": [
+          "203.0.113.5"
+        ],
+        "port": 253,
+        "discoveryPort": 65536
+      },
+      "identity": {
+        "key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "proof": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      }
+    },
+    "hex": "013700010b3230332e302e3131332e35fdfd00fe00000100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+    "name": "handshake-identity",
+    "index": null,
+    "value": {
+      "version": 1,
+      "flags": 125,
+      "services": []
+    },
+    "hex": "017d00"
+  },
+  {
     "name": "open",
     "index": 0,
     "value": {
@@ -434,6 +486,38 @@
     "hex": "fdffff0568656c6c6f"
   },
   {
+    "name": "pin",
+    "index": 11,
+    "value": {
+      "pin": "48151623"
+    },
+    "hex": "083438313531363233"
+  },
+  {
+    "name": "pin",
+    "index": 11,
+    "value": {
+      "pin": ""
+    },
+    "hex": "00"
+  },
+  {
+    "name": "pinRefused",
+    "index": 12,
+    "value": {
+      "wait": 0
+    },
+    "hex": "00"
+  },
+  {
+    "name": "pinRefused",
+    "index": 12,
+    "value": {
+      "wait": 253
+    },
+    "hex": "fdfd00"
+  },
+  {
     "name": "unordered-datagram",
     "index": null,
     "value": {
@@ -479,6 +563,18 @@
     "name": "handshake-lan-discovery",
     "index": null,
     "hex": "010200010b3230332e302e3131332e35fdfd00fd1c6b",
+    "error": "trailing bytes"
+  },
+  {
+    "name": "handshake-identity",
+    "index": null,
+    "hex": "011000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e",
+    "error": "truncated"
+  },
+  {
+    "name": "handshake-identity",
+    "index": null,
+    "hex": "010000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
     "error": "trailing bytes"
   },
   {

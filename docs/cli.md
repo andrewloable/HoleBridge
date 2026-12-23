@@ -2,7 +2,7 @@
 
 Status: design. This is the interface the M2 MVP builds; later milestones are marked.
 
-The Go binary `holebridge` hosts services and runs relays. Connecting to a host is the app's job
+The Go binary `holebridge` hosts services. Connecting to a host is the app's job
 ([The app](#the-app)).
 
 ## Install
@@ -25,7 +25,7 @@ docker run -d --name holebridge --restart unless-stopped --network host \
 Host networking lets the LAN route and the targets on the host's network work as they would on bare
 metal. The restart policy brings the host back after a reboot. Host networking behaves this way on
 Linux; on Docker Desktop for macOS and Windows, run the installed binary instead. The `/config`
-volume holds `host.json` and `app.key`, so keep it across upgrades. A bind mount in place of the volume
+volume holds `host.json`, `app.key` and `identity.key`, so keep it across upgrades. A bind mount in place of the volume
 must be owned by UID 65532 with mode 0700: the host refuses a config directory that is not owner-only.
 
 To build the image from a checkout, run this from the repository root:
@@ -40,7 +40,7 @@ that it starts, starts again after a kill, writes its key files and carries thos
 
 Keep the run command as written, without `-t` or `-it`. Docker writes the container's stdout to
 `docker logs`, and the banner prints the key block only to a terminal. Without `-t` the log holds the
-Hosting, LAN, Internet and Relay lines and no key. With `-t`, stdout is a terminal and the key block
+Hosting, LAN and Internet lines and no key. With `-t`, stdout is a terminal and the key block
 would reach the log. To see the key, run `docker exec holebridge holebridge --config /config key`,
 whose output goes to your terminal, not to the log.
 
@@ -85,7 +85,7 @@ sc start HoleBridge
 `service-install` registers the service `HoleBridge`. It runs `holebridge host` at boot, with start
 type automatic and the Local System account. The command line holds the path of `holebridge.exe` and
 the config directory of the install command (`--config`, `HOLEBRIDGE_CONFIG`, else
-`%APPDATA%\holebridge`), so the service reads the same `host.json` and `app.key` as a host run by
+`%APPDATA%\holebridge`), so the service reads the same `host.json`, `app.key` and `identity.key` as a host run by
 hand. To change the path of `holebridge.exe` or the config directory, run `service-uninstall`, then
 `service-install` again.
 
@@ -108,20 +108,22 @@ Administrators group, so run these commands from a prompt opened as administrato
 
 | Command | What it does |
 |---|---|
-| `holebridge share <target> [--name <n>] [--kind <k>]` | Host one service right now with a **new, temporary key**, printed with its QR code and link when stdout is a terminal. The key dies with the process; the deployment's application key stays. |
+| `holebridge share <target> [--name <n>] [--kind <k>]` | Host one service right now with a **new, temporary key**, printed with its QR code and link when stdout is a terminal. The link carries an application key of the share's own, never the deployment's, so a guest holds nothing once the share ends. The 9 symbols alone do not open a share: send the QR code or the link. |
 | `holebridge host` | Run the host with the services in `host.json`. |
-| `holebridge service add <name> <target> [--kind https\|http\|tcp\|udp] [--idle <duration>]` | Add a service to `host.json`. Without `--kind`, the host detects it ([service kinds](architecture.md#service-kinds)). |
+| `holebridge service add <name> <target> [--kind https\|http\|tcp\|udp] [--idle <duration>]` | Add a service to `host.json`. A name that is taken fails with `HB-SERVICE-EXISTS`. Without `--kind`, the host detects it ([service kinds](architecture.md#service-kinds)). |
 | `holebridge service rm <name>` | Remove one. |
 | `holebridge service ls` | List them with their kinds. |
-| `holebridge key` | Print the host key, its QR code and its link (creates the key on first use). |
-| `holebridge key --rotate` | Replace the key. On a running host it says so: the old key stays active until `holebridge host` restarts (M3: reloads). |
+| `holebridge key` | Print the host key, its QR code, its link and the [server identity](#server-identity) (creates the key on first use). |
+| `holebridge key --rotate [--strong]` | Replace the key. `--strong` makes it 18 symbols long, for a host that wants no guessing risk ([security](security.md#the-key)); without it the new key is as long as the old one. On a running host it says so: the old key stays active until `holebridge host` restarts (M3: reloads). |
 | `holebridge key --set <key>` | Use an existing key, to move a host to a new machine. |
+| `holebridge key --pin` / `--no-pin` | Draw a [PIN](#pin) for the key and print it, or take it away. A running host asks for it from the next session on. |
+| `holebridge key add <name> --services <a,b> [--strong] [--expires <duration>] [--pin]` | Make a [scoped key](#scoped-keys): an extra key that opens only these services. With `--expires 30m`, `2h` or `7d` it ends by itself. `--pin` draws a [PIN](#pin) for it. A name that is taken fails with `HB-KEY-EXISTS`. |
+| `holebridge key show <name>` | Print a scoped key, its QR code and its link again. |
+| `holebridge key ls` | List the keys by name with the services they open. It prints no key. |
+| `holebridge key rm <name>` | Remove a scoped key. A running host closes its sessions at once. |
 | `holebridge app-key` | Print the deployment's application key (a secret). Created at install or first run. |
 | `holebridge app-key --new` / `--rotate` / `--set <hex>` | Create, replace or set it. Rotating cuts off every app until it is re-provisioned or rebuilt. |
-| `holebridge relay --new-key` | Create `relay.key` in the config directory with mode `0600` (the key as `XXX-XXX-XXX` and a newline), and print the key once. |
-| `holebridge relay` | Run a relay with the key in `relay.key`. |
-| `holebridge relay check <relay-key-file>` | Test a relay from another machine with the same `app.key`: a member is let in, a stranger turned away. |
-| `holebridge status` | M3: what a running host is doing, from its control socket: its services and kinds, its NAT state, whether a relay is set, and its live sessions. Each session is one row with its route (`lan`, `direct` for one over the DHT, or `relay` for one whose stream came through a relay), its open streams and UDP flows, and the bytes it carried in and out. The relay setting is the one the host started with, so a changed relay shows after a restart. The output holds no key and no target address. |
+| `holebridge status` | M3: what a running host is doing, from its control socket: its services and kinds, its NAT state, its [server identity](#server-identity), and its live sessions. Each session is one row with the name of its key (`main`, or a scoped key's), its route (`lan`, or `direct` for one over the DHT), its open streams and UDP flows, and the bytes it carried in and out. The relay setting is the one the host started with, so a changed relay shows after a restart. The output holds no key and no target address. |
 | `holebridge service-install` | Windows only: register the `HoleBridge` service, which runs `holebridge host` at boot ([Windows service](#windows-service)). Run it from a prompt opened as administrator. |
 | `holebridge service-uninstall` | Windows only: stop the `HoleBridge` service and remove it. |
 
@@ -174,7 +176,6 @@ Key: 7KQ-M4X-9TR
      ▀▀▀▀▀▀▀ ▀▀ ▀▀▀▀▀▀▀
 LAN: listening on 192.168.1.10
 Internet: reachable (NAT: consistent)
-Relay: none set
 ```
 
 The Hosting line lists the services sorted by name, not in the order they were added.
@@ -182,7 +183,7 @@ The Hosting line lists the services sorted by name, not in the order they were a
 The example is the banner in a terminal. The key block (the `Key:` line, the QR code and the link) is
 printed only when stdout is a terminal. The check is for a character device, so `/dev/null` passes it
 too, and keeps nothing. When stdout is not a terminal, as under the systemd unit or launchd, in a pipe
-or in `docker logs`, the banner prints the Hosting, LAN, Internet and Relay lines, and in place of the
+or in `docker logs`, the banner prints the Hosting, LAN and Internet lines, and in place of the
 key block the line `The key, QR code and link are not shown because stdout is not a terminal. Run
 "holebridge key" to show them.` `holebridge key` always prints the key block. `share` follows the same
 rule, and its hint says to run it in a terminal, since its temporary key is not kept.
@@ -207,29 +208,64 @@ Policy.
 socket and says the change was applied. If the host cannot be asked, the command says to restart it.
 SIGHUP (`kill -HUP <pid>`, the pid in `host.lock`) reloads it too.
 A reload pushes the new service list to the connected apps. A changed key moves the host to the new
-key and closes its sessions. The relay key is read when the host starts, so a changed `relay` takes
-a restart.
+key and closes its sessions.
 
-## Running a relay
+## Scoped keys
 
-For when both ends are on mobile data or other networks that cannot hole-punch. On a server with a
-public IPv4 address and an open UDP port range:
+A scoped key opens only the services you name. Give a friend one for `minecraft`, and they see `minecraft` and
+nothing else; your own key keeps opening everything.
 
 ```sh
-$ holebridge relay --new-key
-Relay key: R4N-W8P-2KD   (saved to ~/.config/holebridge/relay.key, mode 0600)
-$ holebridge relay
-Relay public key 4f1c...e9
-Public UDP 203.0.113.7:49737 firewalled=false randomized=false
+$ holebridge key add friends --services minecraft
+Key "friends" opens: minecraft
+Key: 3F8-Q2W-K7D
+     (QR code, then the link)
+$ holebridge key ls
+main     every service
+friends  minecraft
+$ holebridge key rm friends
 ```
 
-- `firewalled=true` means the UDP ports are not open yet.
-- `randomized=true` means the server is behind a NAT that changes ports, so it cannot be a relay.
-- `relay` and `relay check` start on the public HyperDHT bootstrap nodes. `--bootstrap <host:port,...>`
-  replaces them, for a private network.
+- **It has its own application key**, drawn with it. Whoever gets the QR code or link holds no part of your own key,
+  and `key rm` ends their access without touching your devices. Because of that, the 9 symbols alone are not
+  enough on their second device: it needs the QR code or the link too.
+- **A running host applies `add` and `rm` at once.** Sessions of a removed key close.
+- **`service rm` takes the service out of every scoped key** and says which, so a later service with the same name is
+  not opened to them.
+- **It can end by itself:** `--expires 2d`. Within 10 seconds of that time the host stops the key and closes its
+  sessions, downloads included. `key ls` shows the time, or `expired`; `host.json` holds it in UTC, and editing it
+  there and restarting the host extends it. The host key never expires ([decisions](decisions.md) D45).
+- In the app a scoped key is one more host. When it ended or was removed, the app says it can't reach the host.
 
-Then put the same relay key in `host.json` (`relay`) and in the app (Settings > Relay). The full VPS
-walkthrough is [relay.md](relay.md).
+The design is in [designs/scoped-keys.md](designs/scoped-keys.md).
+
+## PIN
+
+A PIN is a second secret for a key. The QR code and the link do not carry it, so a link that leaks opens nothing.
+
+```sh
+$ holebridge key --pin
+PIN: 4821 9037
+Tell it to people yourself: the QR code and the link do not carry it. It is not shown again.
+$ holebridge key add friends --services minecraft --pin
+$ holebridge key --no-pin
+```
+
+- **The host draws the 8 digits.** `--pin` again draws new ones. `holebridge key` and `key ls` say only that there is a PIN.
+- **The app asks for it once** and keeps it in secure storage. After a change it asks again (`HB-PIN-WRONG`).
+- **Sessions that are open stay open**; each new one needs the PIN.
+- **After 5 wrong PINs in a row** the host looks at only one PIN a minute for that key, the right one included.
+
+What it protects against, and what not: [security](security.md#the-pin-of-a-key).
+
+## Server identity
+
+Each host proves to the app that it is the same server as last time ([security](security.md#the-hosts-identity)).
+`holebridge key` and `holebridge status` print its short form, such as `7KQM-4X9T-R2WD-8HPA`, and the app shows the same
+one for the host. If another server answers under your key, the app stops and warns.
+
+To move a host to a new machine, copy the whole config directory. If `identity.key` is missing there, each app warns
+once, and you choose **Trust the new server** after you compared the codes.
 
 ## Configuration
 
@@ -246,8 +282,7 @@ and two sets of LAN ports; a port already taken fails with `HB-LAN-PORT-IN-USE` 
 `holebridge share` keeps no `host.json` and uses the default LAN ports, so it fails the same way beside a running host or another share.
 
 `HOLEBRIDGE_BOOTSTRAP` takes a comma-separated list of `host:port` nodes and replaces the public
-bootstrap nodes that `host`, `share`, `relay` and `relay check` use, as `--bootstrap` does for the
-relay commands. It is for testing on a private network only.
+bootstrap nodes that `host` and `share` use. It is for testing on a private network only.
 
 ### `host.json`
 
@@ -261,7 +296,6 @@ relay commands. It is for testing on a private network only.
     "dns": { "target": "127.0.0.1:53", "kind": "udp" }
   },
   "lan": { "enabled": true },
-  "relay": "R4N-W8P-2KD",
   "limits": {}
 }
 ```
@@ -269,33 +303,37 @@ relay commands. It is for testing on a private network only.
 | Field | Default | Notes |
 |---|---|---|
 | `key` | created on first `key` or `host` | A secret. The file must be mode `0600` ([security.md](security.md#rules-for-implementers)). |
+| `pin` | none | The [PIN](#pin) of the host key: 8 digits. Written by `key --pin`. |
+| `keys.<name>` | none | The [scoped keys](#scoped-keys): `key`, its own `appKey`, the `services` it opens and, when it ends by itself, `expires`, each of which must exist. At most 16. Written by `key add`. |
 | `services.<name>.target` | required | See [Targets](#targets). |
 | `services.<name>.kind` | detected | Set it to skip detection; `tcp` and `udp` services are never probed with HTTP. `udp` must be set explicitly. |
 | `services.<name>.origins` | none | Web services only: the origins the service uses in its own absolute links, sent to key holders so the in-app browser can map them. |
 | `services.<name>.idle` | off | Close a stream after this long with no bytes either way. For `udp` services it replaces the 60 s flow idle timeout. |
 | `lan.enabled` | `true` | The LAN responder and listener ([architecture.md](architecture.md#lan-route)). Turn off on untrusted networks. The host's OS firewall must allow these ports from its LAN. |
 | `lan.discoveryPort`, `lan.port` | chosen in M1 | UDP probe port and TCP session port. |
-| `relay` | none | A relay key. The apps need the same one. |
 | `limits` | see [architecture.md](architecture.md#limits) | Overrides, e.g. `{ "sessionsPerKey": 8 }`. |
 
 The CLI writes a `lan` or `limits` value only when it differs from its default or the file already
 holds it, so a later release that changes a default reaches every host that never set it.
 
 Detected kinds live in a state file next to `host.json`, not in it. The application key is not in
-`host.json` either: it lives in `app.key` in the same directory (mode `0600`, shared by the host and
-the relay, [security.md](security.md#the-application-key)).
+`host.json` either: it lives in `app.key` in the same directory (mode `0600`,
+[security.md](security.md#the-application-key)). `identity.key`, next to it and `0600` too, is the host's
+[identity](#server-identity), made on first use. Never replace it: every app would warn.
 
 JSON, not YAML or TOML: Go reads it with the standard library, and the CLI's `service` commands
-write it, so few people edit it by hand. Scoped keys, expiry and PINs (M4) extend this file; their
-shape is decided then.
+write it, so few people edit it by hand.
 
 ## The app
 
 One Flutter app for TVs, phones and desktops.
 
 **Adding a host.** An app needs both halves, the 9 symbols and the deployment's application key:
-- **Phones and laptops:** scan the host's QR code or open its link. Both carry both halves.
-- **Typing the 9 symbols** (three groups of three, built for a remote; case and dashes do not
+- **Phones and laptops:** scan the host's QR code or open its link. Both carry both halves. On a phone,
+  **Scan QR** opens the camera in the app and asks for the camera permission the first time; the picture stays
+  on the phone ([decisions](decisions.md) D43). On a computer, use **Paste link**. On an iPhone, the app says before
+  the first host why iOS asks for access to the local network.
+- **Typing the 9 symbols**, or the 18 of a strong key (groups of three, built for a remote; case and dashes do not
   matter) works once the app already holds that deployment's application key: from an earlier
   pairing or handoff, or compiled into a self-built app. The app tries each application key it holds.
   The key part of a key link reads the same way, after the fragment is percent-decoded
@@ -305,10 +343,16 @@ One Flutter app for TVs, phones and desktops.
   application key included, over your home network. Both must be on the same network. When the code
   runs out the TV shows `HB-HANDOFF-EXPIRED` with **Try again**, which shows a new code; leaving the
   screen cancels the code. The host the TV receives is added under its own name, or under that name with
-  a number after it (such as "Living room 2") when another host has the name, and the TV opens it
+  a number after it (such as "Living room 2") when another host has the name, and the TV opens it. **Scan QR** and **Paste link** in the phone's app take the TV's code as well
   ([handoff](architecture.md#adding-a-host-to-a-tv-handoff)).
 
 The app keeps keys and application keys in secure storage.
+
+**Several hosts.** The app opens on the first host. **Hosts**, the server icon in the app bar of a host's screen, lists
+every host: choose one to open it, **Add host** to add another, the pencil to rename one and the bin to remove one. A
+removal asks first, then the app forgets the host's key and everything saved for it. A host's name is only in
+this app and is part of its VPN names, so two hosts cannot have names that differ only in case, spaces or signs.
+After `holebridge key --rotate`, remove the host and add it again with the new key.
 
 **Connecting.** The app tries the LAN first, then the internet, and opens a session on demand
 ([sessions](architecture.md#sessions-and-reconnects)).
@@ -323,7 +367,7 @@ Living room server                                   ● LAN
   dns        udp     127.0.0.1:5353   [Copy address]
 ```
 
-- **Route badge:** LAN, Direct or Relay. "Looking for host..." while a lookup runs; "Can't reach
+- **Route badge:** LAN or Direct. "Looking for host..." while a lookup runs; "Can't reach
   host" (with its error code) only when a lookup has given up: at once when it fails at once, or
   after at most 60 s when no host answers. The app retries on its own.
 - **Open** loads the service at its address with the matching scheme (`https://` or `http://`), in the
@@ -353,13 +397,14 @@ screen; the TV remote reaches the button with the D-pad. **Diagnostics** is a ro
 
 | Setting | Does |
 |---|---|
-| **Relay** | Use my relay: the relay key. Needed only when both ends are on networks that cannot hole-punch, such as mobile data on both sides. |
 | **VPN mode** | Android now, iOS from M5: the app works like a VPN app. Every app on the device reaches the services by name (`jellyfin.living-room.internal`), even with HoleBridge closed; nothing else goes through it, and it sends nothing while idle. Takes the device's one VPN slot ([architecture.md](architecture.md#vpn-mode-android-and-ios)). |
 | **Share with my network** | Without VPN mode, per host, off by default: bind `0.0.0.0` instead of `127.0.0.1`, so other devices on this network can use the services. Shows a warning. |
-| **Diagnostics** | The route tried, NAT type, relay status, last error code and versions. **Copy diagnostics** and **Report a problem** (a prefilled GitHub issue) never include keys, addresses or service names. |
-| **Start at login** | Desktop only, off by default: the app starts when you sign in. Not in the app yet, since its package is not approved. |
+| **Diagnostics** | The route tried, NAT type, last error code and versions. **Copy diagnostics** and **Report a problem** (a prefilled GitHub issue) never include keys, addresses or service names. |
+| **Start at login** | Desktop only, off by default: the app starts when you sign in. On a Mac it needs macOS 13 or later, and the system can ask for approval under **Login Items** in System Settings. |
 
 **Desktop tray** (macOS, Windows and Linux). The app has a tray icon. Its menu lists **Open HoleBridge**, then
-each host with its route (lan, direct, relay, looking or unreachable), then **Quit**. Closing the window hides
+each host with its route (lan, direct, looking or unreachable), then **Quit**. Closing the window hides
 it to the tray and the engine keeps running, so the services stay reachable. **Quit** in the tray stops the
-engine and ends the app. The tray is not started by the app yet.
+engine and ends the app. Starting HoleBridge again while it runs shows the window of the app that is already
+running. On Linux the tray icon needs `libayatana-appindicator3` or `libappindicator3`, and GNOME needs its
+AppIndicator extension. Without a tray icon, closing the window ends the app.

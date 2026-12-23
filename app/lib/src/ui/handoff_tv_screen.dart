@@ -61,18 +61,6 @@ const _engineNotice = 'The app engine did not answer. Try again.';
 bool _isEngineFailure(Object error) =>
     error is StateError || error is TimeoutException || error is IpcDesync;
 
-/// [name] when no stored host has it, else the first of "name 2", "name 3", ... that none has, as
-/// AddHostScreen names a typed host "Host 2" when "Host" is taken. The engine refuses a second connect
-/// under a name it has connected already (spec/ipc.md, connect).
-String _unusedName(List<Host> hosts, String name) {
-  final taken = {for (final host in hosts) host.name};
-  var unused = name;
-  for (var n = 2; taken.contains(unused); n++) {
-    unused = '$name $n';
-  }
-  return unused;
-}
-
 class _HandoffTvScreenState extends State<HandoffTvScreen> {
   /// The engine's events. They are listened to in initState, before handoff.listen is sent: the engine
   /// sends handoff.code while it handles the request, and an event with no listener is dropped.
@@ -231,7 +219,7 @@ class _HandoffTvScreenState extends State<HandoffTvScreen> {
       if (host.key == event.key) return host.id;
     }
     final added = await widget.store.addHost(
-      name: _unusedName(hosts, event.name),
+      name: unusedHostName(hosts, event.name),
       key: event.key,
       appKey: event.appKey,
     );

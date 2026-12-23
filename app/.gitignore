@@ -51,6 +51,7 @@ app.*.map.json
 /assets/engine.bundle
 /assets/engine_mobile.bundle
 /android/app/src/main/jniLibs/
+/ios/EngineAddons/
 /assets/engine_addons/
 
 # License texts, made by tool/collect_app_licenses.sh (committed sources are in app/licenses/)

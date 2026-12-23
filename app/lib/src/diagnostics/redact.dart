@@ -4,11 +4,11 @@
 /// What each removed part is replaced with.
 const _mark = '[redacted]';
 
-/// A key of 9 Crockford symbols (docs/security.md#the-key), in three groups joined by nothing, a dash or
+/// A key of 9 or 18 Crockford symbols (docs/security.md#the-key), in groups of three joined by nothing, a dash or
 /// the percent-encoded dash %2D that a key link carries. Case does not matter. The lookarounds keep a
 /// match to a whole run of symbols, so a long hex string is not cut into keys.
 final _key = RegExp(
-  r'(?<![0-9a-z])[0-9a-hjkmnp-tv-z]{3}(?:-|%2d)?[0-9a-hjkmnp-tv-z]{3}(?:-|%2d)?[0-9a-hjkmnp-tv-z]{3}(?![0-9a-z])',
+  r'(?<![0-9a-z])(?:[0-9a-hjkmnp-tv-z]{3}(?:-|%2d)?){2}(?:(?:[0-9a-hjkmnp-tv-z]{3}(?:-|%2d)?){3})?[0-9a-hjkmnp-tv-z]{3}(?![0-9a-z])',
   caseSensitive: false,
 );
 
@@ -33,7 +33,7 @@ final _ipv6 = RegExp(
 );
 
 /// Returns [text] with every secret removed: each non-empty string in [secrets], matched exactly as it
-/// is written and in any case; every IPv4 and IPv6 address; and every 9-symbol key, dashed or not, in
+/// is written and in any case; every IPv4 and IPv6 address; and every key, dashed or not, in
 /// any case, whether or not it is in [secrets]. Where two matches overlap, the whole of both is removed,
 /// so no part of a secret survives, whatever the order of [secrets]. Text that is not a secret is left
 /// as it is.

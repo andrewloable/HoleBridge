@@ -1,0 +1,26 @@
+<!-- The Windows installer of the app, built by windows.ps1 with WiX 5. The UpgradeCode never changes: it is how a newer
+     version finds and replaces an older one. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="HoleBridge" Manufacturer="HoleBridge" Version="$(Version)" UpgradeCode="c9af77c6-28cd-42d7-884e-6476737a9bcf" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of HoleBridge is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon" SourceFile="$(Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="HoleBridge App" />
+    </StandardDirectory>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(Bundle)\**" />
+    </ComponentGroup>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="StartMenu" Name="HoleBridge" Target="[INSTALLFOLDER]holebridge.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+        <RegistryValue Root="HKLM" Key="Software\HoleBridge\App" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

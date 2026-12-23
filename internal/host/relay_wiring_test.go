@@ -18,7 +18,7 @@ func TestHostServerRelayThroughIsSetOnlyWithARelay(t *testing.T) {
 		cfg.Relay = relayKey
 		h := r.newWireHost(t, cfg, nil)
 
-		opts := h.serverOptions(h.clientKey())
+		opts := h.serverOptions(h.main)
 		if opts.RelayThrough == nil {
 			t.Fatal("the server of a host with a relay has no relayThrough policy")
 		}
@@ -41,7 +41,7 @@ func TestHostServerRelayThroughIsSetOnlyWithARelay(t *testing.T) {
 	t.Run("without a relay", func(t *testing.T) {
 		cfg := r.hostConfig(t, echoServices(t), nil)
 		h := r.newWireHost(t, cfg, nil)
-		if opts := h.serverOptions(h.clientKey()); opts.RelayThrough != nil {
+		if opts := h.serverOptions(h.main); opts.RelayThrough != nil {
 			t.Fatal("a host with no relay has a relayThrough policy on its server")
 		}
 	})

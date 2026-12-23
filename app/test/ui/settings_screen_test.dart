@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app_controller.dart';
+import 'package:holebridge/src/desktop/tray.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:holebridge/src/store/host_store.dart';
 import 'package:holebridge/src/store/secure_backend.dart';
@@ -156,6 +157,8 @@ Future<void> _pumpSettings(
   _Harness h, {
   VoidCallback? onOpenDiagnostics,
   VpnModeControl? vpn,
+  bool showRelay = true,
+  DesktopShell? desktop,
 }) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1;
@@ -168,6 +171,8 @@ Future<void> _pumpSettings(
         store: h.store,
         vpn: vpn ?? _FakeVpnMode(),
         onOpenDiagnostics: onOpenDiagnostics ?? () {},
+        showRelay: showRelay,
+        desktop: desktop,
       ),
     ),
   );
@@ -212,8 +217,53 @@ void _expectReconnect(_Harness h, String bind) {
   expect(connect.bind, bind);
 }
 
+class _Login implements LaunchAtStartup {
+  bool on = false;
+  bool refuses = false;
+
+  @override
+  Future<bool> isEnabled() async => on;
+
+  @override
+  Future<void> enable() async => on = refuses ? on : true;
+
+  @override
+  Future<void> disable() async => on = refuses && on;
+}
+
+class _NoWindow extends Fake implements DesktopWindow {}
+
+class _NoTray extends Fake implements TrayIcon {}
+
 void main() {
   group('SettingsScreen', () {
+    testWidgets('shows no relay setting unless asked to (docs/decisions.md, D42)', (tester) async {
+      await _pumpSettings(tester, await _started(), showRelay: false);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining(RegExp('relay', caseSensitive: false)), findsNothing);
+    });
+
+    testWidgets('Start at login is shown on desktop only, off by default, and says when the system refuses', (tester) async {
+      final h = await _started();
+      await _pumpSettings(tester, h);
+      expect(find.text('Start at login'), findsNothing);
+
+      final login = _Login();
+      final shell = DesktopShell(window: _NoWindow(), tray: _NoTray(), launchAtStartup: login, engine: h.host);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpSettings(tester, h, desktop: shell);
+      const key = Key('start-at-login-switch');
+      expect(_switchOn(tester, key), isFalse);
+      await _tap(tester, key);
+      expect(login.on, isTrue);
+      expect(_switchOn(tester, key), isTrue);
+
+      login.refuses = true;
+      await _tap(tester, key);
+      expect(_switchOn(tester, key), isTrue, reason: 'it shows what the system says');
+      expect(find.textContaining('The system did not change this.'), findsOneWidget);
+    });
+
     testWidgets('saving a relay key normalizes it, stores it and sends relay with it', (
       tester,
     ) async {

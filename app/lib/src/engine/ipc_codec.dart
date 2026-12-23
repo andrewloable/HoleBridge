@@ -161,6 +161,8 @@ class ConnectRequest extends IpcRequest {
     required this.lan,
     this.ports = const [],
     required this.bind,
+    this.identity = '',
+    this.pin = '',
   });
 
   @override
@@ -178,6 +180,12 @@ class ConnectRequest extends IpcRequest {
   final List<PortBinding> ports;
   final String bind;
 
+  /// The host's pinned identity, 64 hex digits, or empty for none.
+  final String identity;
+
+  /// The PIN of the key, or empty for none. A secret, never logged.
+  final String pin;
+
   @override
   IpcRequest withId(int id) => ConnectRequest(
     id: id,
@@ -187,6 +195,8 @@ class ConnectRequest extends IpcRequest {
     lan: lan,
     ports: ports,
     bind: bind,
+    identity: identity,
+    pin: pin,
   );
 }
 
@@ -499,6 +509,32 @@ class LanEvent extends IpcEvent {
   final int discoveryPort;
 }
 
+/// identity (type 110). [trusted]: the host proved [identity] and the app had pinned none, so it pins this one. Not
+/// [trusted]: the host was refused, and [identity] is the one it proved, or empty for none.
+class IdentityEvent extends IpcEvent {
+  const IdentityEvent({required this.host, required this.identity, required this.trusted});
+
+  @override
+  int get type => 110;
+
+  final String host;
+  final String identity;
+  final bool trusted;
+}
+
+/// pin (type 111): the host wants a PIN. [wrong] when it refused the one it was sent; [wait] is the seconds until it
+/// looks at another one, 0 for at once.
+class PinEvent extends IpcEvent {
+  const PinEvent({required this.host, required this.wrong, required this.wait});
+
+  @override
+  int get type => 111;
+
+  final String host;
+  final bool wrong;
+  final int wait;
+}
+
 /// The largest uint the engine's compact-encoding accepts: Number.MAX_SAFE_INTEGER, 2^53 - 1.
 const _maxSafeUint = 0x1fffffffffffff;
 
@@ -532,7 +568,9 @@ Uint8List encode(IpcMessage m) {
         ..fixed32(r.appKey)
         ..lan(r.lan)
         ..array(r.ports, w.port)
-        ..string(r.bind);
+        ..string(r.bind)
+        ..string(r.identity)
+        ..string(r.pin);
     case CloseRequest r:
       w.string(r.host);
     case StatusRequest r:
@@ -607,6 +645,16 @@ Uint8List encode(IpcMessage m) {
         ..array(r.addresses, w.string)
         ..uint(r.port)
         ..uint(r.discoveryPort);
+    case IdentityEvent r:
+      w
+        ..string(r.host)
+        ..string(r.identity)
+        ..bool_(r.trusted);
+    case PinEvent r:
+      w
+        ..string(r.host)
+        ..bool_(r.wrong)
+        ..uint(r.wait);
     default:
       throw ArgumentError.value(m, 'm', 'is not an IPC message');
   }
@@ -646,6 +694,8 @@ IpcMessage _body(_Reader r, int type, int id) => switch (type) {
     lan: _lan(r),
     ports: r.array(() => _port(r)),
     bind: r.string(),
+    identity: r.string(),
+    pin: r.string(),
   ),
   2 => CloseRequest(id: id, host: r.string()),
   3 => StatusRequest(id: id, host: r.string()),
@@ -694,6 +744,8 @@ IpcMessage _body(_Reader r, int type, int id) => switch (type) {
     port: r.uint(),
     discoveryPort: r.uint(),
   ),
+  110 => IdentityEvent(host: r.string(), identity: r.string(), trusted: r.bool_()),
+  111 => PinEvent(host: r.string(), wrong: r.bool_(), wait: r.uint()),
   _ => throw const IpcDesync(),
 };
 

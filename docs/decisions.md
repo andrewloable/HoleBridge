@@ -152,7 +152,8 @@ Updated for D31 and D34.
 - **Interop:** Go↔JS tests in CI, the Go host against the JS app engine on a local testnet, plus the
   shared vectors in `spec/vectors/`.
 - **App:** `flutter test`, with a fake of the engine IPC for unit tests.
-- **Real networks:** a written checklist run by hand (LAN, direct, relay, mobile data, TV).
+- **Real networks:** a written checklist run by hand (LAN, direct, relay, mobile data, TV), always with a
+  Linux, Windows or macOS host (D41).
 
 ## D16. The first usable release covers every route and every network switch — Decided
 
@@ -356,7 +357,7 @@ release. UDP uses flows ([architecture.md](architecture.md#udp-services)):
 - **Opening:** the first datagram rides the reliable `flow` message.
 - **After that:** datagrams ride unordered UDX messages on the direct and relay routes, and a
   drop-when-full ordered queue on the TCP-based LAN route.
-- **Bounds:** no fragmentation (1200-byte default maximum), a 60 s idle timeout, and no resume.
+- **Bounds:** no fragmentation (1156-byte default maximum), a 60 s idle timeout, and no resume.
 
 Supersedes "UDP later" in D16 and the roadmap.
 
@@ -466,6 +467,8 @@ provider's servers ([architecture.md](architecture.md#vpn-mode-android-and-ios))
   sessions, and the app shows its status.
 - **Flutter** draws the screens and the switch; the VPN pieces are native (Kotlin, Swift) plus the
   engine.
+- **The app's own browser stays outside the VPN on Android** (owner, 2026-12-23): the app is left out
+  of its own VPN, and the in-app browser uses the 127.0.0.1 listeners in both modes.
 - **Without VPN mode** (switched off, approval refused, or on desktop) the app works as before:
   127.0.0.1 listeners while it runs, and the in-app browser.
 
@@ -496,7 +499,7 @@ Settles Q2. The owner accepted the recommendation on 2026-10-08, before the deri
   already holds the deployment's application key (D35), and it stays inside that one deployment.
 - **Planned in M4:** optional 18-symbol strong keys (90 bits), for hosts that want no guessing risk,
   and a PIN per key. Both use the same alphabet and derivation as the default, so M1 freezes the
-  format they need ([security.md](security.md#planned-hardening-options-m4)).
+  format they need ([strong keys](security.md#the-key), [the PIN](security.md#the-pin-of-a-key)).
 - **Not decided here:** scoped keys. Q10 still asks whether they join the MVP, before the M2 build.
 
 Why: the 2⁴⁵ cost is paid per deployment, after the application key has already been leaked, and
@@ -527,6 +530,8 @@ and the relay item of the [real-network checklist](real-network-checklist.md) co
   it was, and one rule covers every bit the host sets on request.
 - **A host older than the bit never sets it,** so a relayed session to such a host still reads Direct.
   `holebridge status` on the host shows the route the host knows.
+- **It says how the session started.** A session that later moves from the relay to the direct path
+  ([architecture.md](architecture.md)) keeps reading Relay, in the app and in `holebridge status`.
 - **What it adds and changes:** one flag bit ([architecture.md](architecture.md#encoding)). Message
   indexes and key derivation are frozen, and this adds to them and changes neither. Go, JS and the
   shared vectors in `spec/vectors/frames.json` change in the same commit (the protocol exists twice).
@@ -606,22 +611,113 @@ Turned down:
 - **Forking webview_flutter_android now:** its documented native handle is enough for the profile and the
   tap. A fork stays the fallback if the device run shows it is not.
 
+## D41. The host is a home server; phones and TVs are only clients — Decided 2026-12-23
+
+HoleBridge exists to reach the services on a home server without a mesh VPN, a hosted tunnel or a
+port open to the internet. That fixes the roles:
+- **Host:** a Linux, Windows or macOS machine, bare metal or in Docker. There is no host on Android,
+  iOS or a TV, and none is planned.
+- **Client:** the app, on a phone, a TV or a desktop.
+- **What is tested:** a Linux, Windows or macOS host with a phone or TV client, and the same hosts with
+  a desktop client. No test, spike or checklist item connects two mobile devices through a tunnel or
+  puts the server on a phone.
+- **On real networks the server side is always the Go host at home.** The other interop directions
+  (Go to Go, a JS server with a Go client) stay as automated tests on the local testnet: they prove
+  the library, and no shipped setup uses them across the internet.
+- **Mobile data is a client network.** The relay case is a client on mobile data and a home server
+  behind carrier NAT, not two devices on mobile data. The host stays on the home line in every run.
+- **Automated first.** The NAT lab (`interop/natlab/`) runs the routes on simulated NATs, and its pass
+  unblocks the release builds. The checklist on real devices is the last check before publishing.
+- **Before the M2 release** a Linux, a Windows and a macOS host each pass with a phone and with a
+  desktop client.
+
+The TV handoff (D36) stays. It gives a TV the host's key from a phone over the LAN, once, and carries
+no service traffic: the TV then connects to the home server itself.
+
+## D42. The relay stays out of the first release; its code stays in the repo — Decided 2026-12-23
+
+A relay is needed only when the networks at both ends change ports at random. In the NAT lab
+(`interop/natlab/`, simulated networks, a home server and a client away, no relay) a client connected
+directly on every first try when one end did that, whichever end it was (8 of 8 each way, within 7 s),
+and never when both did. A home server behind an ordinary router is the first case.
+- **Hidden, not deleted.** The app has no relay setting, `holebridge --help` and the user docs do not
+  offer the relay commands, and no release check needs a relay. The Go relay, the engine's support for
+  it, the protocol and their automated tests stay as they are, so it can come back without new design
+  work.
+- **What a user loses:** a home line behind a carrier NAT that randomizes ports, reached from mobile
+  data that does too. The app then shows "Can't reach host". Connecting from another network, or at
+  home over the LAN, still works.
+- **D6 and D7 keep describing the relay** for the release that brings it back.
+
+Turned down:
+- deleting the code: a change across about 90 files, and as much work to bring it back;
+- a public relay run by the project (Q7).
+
+## D43. Scan QR on Android uses CameraX and ZXing, with nothing sent to Google — Decided 2026-12-23
+
+- **Android:** a small camera view in this repo (`app/android/.../scanner/`). CameraX shows the picture and
+  ZXing reads the code, both Apache-2.0 and both on the device. A TV has no camera, so Scan QR is hidden
+  there (D36).
+- **iOS:** a small camera view in this repo (`app/ios/Runner/QrScanner.swift`) over Apple's own reader
+  (AVFoundation).
+- **Desktop:** no scanner. The link is copied from the computer it was made on (**Paste link**).
+
+Turned down:
+- **mobile_scanner with Google ML Kit:** on Android, ML Kit sends usage metrics to Google (device model, app
+  version, an ID per installation, timings). Pictures and codes stay on the device, but an app that exists to
+  avoid a third party should not report to one. Flutter cannot leave a plugin out of one platform only, so
+  using it for Apple alone would bring ML Kit back into the Android build.
+
+## D44. Scoped keys: extra keys that open only the services they name — Decided 2026-12-23
+
+Each scoped key has its own symbols **and its own application key**, so a guest never holds any part of the
+main key, and removing their key ends their access completely. One DHT server per key, the same LAN ports,
+no protocol change. A service outside the scope is answered as one that does not exist. Design:
+[scoped-keys.md](designs/scoped-keys.md).
+
+## D45. Only scoped keys expire, by the host's wall clock — Decided 2026-12-23
+
+The host stops the key and closes its sessions within 10 s of the time. The main key never expires, so nobody
+locks themselves out. The app is not told the time. Design: [expiring-keys.md](designs/expiring-keys.md).
+
+## D46. A PIN is 8 digits drawn by the host, sent after the host proved its identity — Decided 2026-12-23
+
+Flag bit 3 and messages 11 (`pin`) and 12 (`pinRefused`). After 5 wrong PINs the host looks at one per minute
+for that key. The app stores the PIN per device. Design: [pin.md](designs/pin.md).
+
+## D47. A host proves a permanent identity, and the app pins it on first contact — Decided 2026-12-23
+
+Flag bit 4. The host signs each session's Noise handshake hash with a random Ed25519 key that no HoleBridge key
+reveals. A pinned app refuses another identity, or none. Design:
+[identity-pinning.md](designs/identity-pinning.md).
+
+## D48. Strong keys have 18 symbols; 9 stays the default — Decided 2026-12-23
+
+Same alphabet and derivation, so existing keys and vectors stay as they are. Design:
+[strong-keys.md](designs/strong-keys.md).
+
+## D49. A share draws its own application key — Decided 2026-12-23
+
+The link of `holebridge share` goes to guests. With the deployment's application key in it, each guest would keep half of
+every key of the deployment after the share ended. So a share draws a random one that dies with it, as a scoped key has
+its own (D44). The cost: the 9 symbols alone do not open a share, not even on the owner's devices.
+
 ## Open questions
 
 | # | Question | Recommendation | Settled by |
 |---|---|---|---|
 | Q1 | Argon2id cost: which is the slowest device HoleBridge must run on? | Benchmark on the slowest Android TV box we support; highest cost under ~1 s there | M1, owner names the devices |
 | Q2 | Is a 45-bit key acceptable as the default, given its guessing cost for anyone who has the deployment's application key ([security.md](security.md#how-hard-is-a-key-to-guess))? | **Settled (D38):** yes, 9 symbols by default; 18-symbol strong keys and a PIN in M4 | Owner, 2026-10-08 |
-| Q3 | Does iOS VPN mode (D37) join the MVP instead of waiting for M5? | It does if the M1 extension spike passes *and* the owner's service list shows a native iPhone app used daily; otherwise M5 | M1 spike + owner |
+| Q3 | Does iOS VPN mode (D37) join the MVP instead of waiting for M5? | **Settled:** no, it stays in M5. The first release has VPN mode on Android only | Owner, 2026-12-23 |
 | Q4 | Apple TV, and Android TVs older than Android 10 (including Fire OS 7)? | Not planned: no official Flutter tvOS support; flutter_pear_bare needs Android 10+ | Owner |
 | Q5 | A headless client in the Go binary (`holebridge connect`) for servers and scripts? | pears-go already has the transport, but the app role would need a Go implementation too; add when asked | Owner |
 | Q6 | Several relay servers sharing one relay key, for redundancy? | Test with the relay work | M2 |
-| Q7 | Should the project run a public relay? | No: cost, abuse and a party in the middle. Owner-run relays only. | Owner |
+| Q7 | Should the project run a public relay? | **Settled:** no public relay: cost, abuse and a party in the middle. Relays are owner-run (D7), and out of the first release (D42) | Owner, 2026-12-23 |
 | Q8 | Which domain hosts the install script, the key link page and the docs? `holebridge.app` is a placeholder. | Register one short domain for all three; static hosting only | Owner, before M2 |
 | Q9 | Will Play accept HoleBridge under its `VpnService` policy (D37)? | Declare it early; if refused, ship VPN mode in the GitHub Releases APK only | M2 |
-| Q10 | Do scoped keys join the MVP as its minimum access-control floor? | Decide with Q2 | Owner, before the M2 build (D28) |
+| Q10 | Do scoped keys join the MVP as its minimum access-control floor? | **Settled:** yes, and with them expiring keys, host identity, PIN and strong keys (D44 to D48): all of M4 ships in the first release | Owner, 2026-12-23 |
 | Q11 | Where does pears-go live? | **Settled (D32):** in this repo | Owner, 2026-10-08 |
 | Q12 | UDX in pure Go or through cgo? | **Settled (D32):** pure Go, no cgo | Owner, 2026-10-08 |
 | Q13 | How does a store app on a TV (no camera) get the application key? | **Settled (D36):** a handoff from a phone that already holds the host, over the LAN | Owner, 2026-10-08 |
-| Q14 | Is the Apple developer account enrolled as an organization? Apple publishes VPN apps only from organizations (App Review Guideline 5.4, D37). | Check before the M1 iOS spike. With an individual account, enroll an organization (needs a legal entity and a D-U-N-S number) or ship iOS without VPN mode | Owner, before the M1 iOS spike |
-| Q15 | How does Windows get the in-app browser? D40 leaves it on the system browser. No Windows WebView package offers navigation interception, a certificate answer and per-service profiles together. | Keep the system browser until the first release is out. Then choose between a HoleBridge WebView2 plugin for Windows only, a patch to a community plugin, and flutter_inappwebview on every platform | Owner, after a WebView2 spike |
+| Q14 | Is the Apple developer account enrolled as an organization? Apple publishes VPN apps only from organizations (App Review Guideline 5.4, D37). | **Settled:** yes, the account is an organization | Owner, 2026-12-23 |
+| Q15 | How does Windows get the in-app browser? D40 leaves it on the system browser. No Windows WebView package offers navigation interception, a certificate answer and per-service profiles together. | **Settled for the first release:** the system browser, with the login warning. A WebView2 plugin is looked at again after it | Owner, 2026-12-23 |

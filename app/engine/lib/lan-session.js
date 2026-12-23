@@ -12,11 +12,11 @@ const { openSession } = require('./connect.js')
 // (hyperdht's connectionKeepAlive, 5 s) and the Go LAN listener's. Each side sees a dead path through it.
 const KEEPALIVE = 5000
 
-// connectLan({ address, port, key, appKey }) -> Promise<HostSession>, with route 'lan'. address and port
+// connectLan({ address, port, key, appKey, identity, pin }) -> Promise<HostSession>, with route 'lan'. address and port
 // are the host's LAN TCP address (from a probe reply, or the handshake's lan block), key the typed key,
-// appKey the 32-byte application key. Rejects as connectDirect does: HB-LOOKUP-TIMEOUT when the host does
+// appKey the 32-byte application key, identity and pin as in connectDirect. Rejects as connectDirect does: HB-LOOKUP-TIMEOUT when the host does
 // not answer, its reason naming the TCP error (ECONNREFUSED for a closed port), and HB-VERSION-MISMATCH.
-async function connectLan({ address, port, key, appKey }) {
+async function connectLan({ address, port, key, appKey, identity, pin }) {
   const pairs = await keys.derive(key, appKey)
   const socket = TCP.createConnection(port, address)
   // The IK pattern checks the host's static key inside the handshake, so a host with another key is
@@ -33,7 +33,7 @@ async function connectLan({ address, port, key, appKey }) {
   socket.once('end', () => {
     if (!conn.connected) conn.destroy()
   })
-  return openSession(conn, { route: 'lan' })
+  return openSession(conn, { route: 'lan', identity, pin })
 }
 
 module.exports = { connectLan }

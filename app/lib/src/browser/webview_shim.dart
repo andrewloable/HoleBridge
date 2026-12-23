@@ -19,4 +19,8 @@ abstract interface class WebViewShim {
 
   /// Dispatches a tap at ([x], [y]) in physical pixels on the native WebView [webViewId].
   Future<void> tap(int webViewId, double x, double y);
+
+  /// Sends a mouse wheel event at ([x], [y]) on the native WebView [webViewId] that scrolls what is there by [dy],
+  /// down when positive, all in physical pixels.
+  Future<void> wheel(int webViewId, double x, double y, double dy);
 }

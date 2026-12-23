@@ -1,7 +1,11 @@
 # HoleBridge
 
-Reach the services on your server from your TV, phone or laptop, anywhere, with a 9-character key.
-No port forwarding, no account, no central server.
+Reach the services on your home server from your TV, phone or laptop, anywhere, with a 9-character
+key. No port forwarding, no account, no central server.
+
+HoleBridge is for a home lab: the services stay on your own Linux, Windows or macOS machine, and you
+reach them without a mesh VPN such as Tailscale, a hosted tunnel such as Cloudflare Tunnel, or a port
+open to the internet. Phones and TVs are always clients, never hosts.
 
 HoleBridge is a peer-to-peer tunnel built on the Holepunch stack (HyperDHT, UDX, Noise, Protomux),
 like holesail.io. It is a tunnel, not a mesh: an app reaches the services one host shares, and
@@ -10,9 +14,9 @@ Cloudflare WARP, except that the network behind it is peer-to-peer. Run the host
 has the services, open the app on any screen, and scan the host's QR code (a TV takes the host from
 your phone).
 
-> **Status: planning.** Nothing is implemented yet. This repository holds the design, the
-> decisions behind it and the project plan. Commands and screens below show the **planned**
-> interface.
+> **Status: in development, not released.** The host and the app are being built in this
+> repository, next to the design, the decisions behind it and the project plan. Commands and screens
+> below show the **planned** interface.
 
 ## Why another tunnel
 
@@ -30,13 +34,16 @@ The client is an app for TVs, phones and desktops, and it picks the best route b
 - **Same network:** a direct LAN connection, found by a signed probe. It works without the internet
   and at full LAN speed.
 - **Different networks:** a hole-punched peer-to-peer connection over the internet.
-- **Both on mobile data:** through a relay you run yourself. The relay server is part of this
-  project, and it cannot read your traffic.
+- **When hole punching cannot work:** if your home line and the network you are on both change ports at
+  random (some carrier NATs and mobile networks do), the app cannot connect from there. Another network
+  helps. A relay you run yourself is planned for a later release ([decisions](docs/decisions.md) D42).
 
 Every TCP connection and UDP flow rides one encrypted session per host, so the fiftieth connection
-costs no new handshake, and TCP connections survive a switch between Wi-Fi and mobile data. Planned
-later: keys scoped to some of your services, expiring keys and an optional PIN
-([roadmap](docs/roadmap.md)).
+costs no new handshake, and TCP connections survive a switch between Wi-Fi and mobile data.
+
+You decide who gets what: a [scoped key](docs/cli.md#scoped-keys) opens only the services you name and can end by
+itself, a [PIN](docs/cli.md#pin) makes a leaked link useless, and the app warns when another machine answers in
+your server's place ([server identity](docs/cli.md#server-identity)).
 
 ## Planned usage
 
@@ -72,6 +79,9 @@ Key: 4HD-Q8N-2VW
 [QR code]  https://holebridge.app/k#4HDQ8N2VW.<application key>
 ```
 
+That link has an application key of its own, and both end when you stop the share. Send a guest the link, not only the
+9 characters.
+
 Scan the QR code with your phone (it opens the app, or the store if you don't have it yet). On a TV,
 choose **Add from phone** and scan the code the TV shows with that phone: it hands the host over
 your home network. An app that already holds your application key also takes the 9 characters
@@ -99,22 +109,21 @@ dashes are optional. Details: [docs/cli.md](docs/cli.md); using other apps on ea
  ┌─────────────────────┐                        ┌──────────────────────┐
  │ UI                  │                        │ CLI, host.json       │
  │ engine (Bare)  ◀════╪═══ one Noise session ══╪═▶ pears-go (Go) ─────┼──▶ web, jellyfin, ssh
- └─────────────────────┘   LAN, direct or relay └──────────────────────┘
+ └─────────────────────┘     LAN or direct      └──────────────────────┘
 ```
 
 1. The host generates a random 9-character key. From it and the deployment's application key, both
    sides derive (with Argon2id) a **host** key pair, a **client** key pair and a LAN probe key.
 2. The host listens on the HyperDHT and on its LAN under the host key pair, and admits only peers
    that connect with the client key pair, which only a key holder can derive.
-3. The app tries the LAN first, then the DHT, which hole-punches a direct path or falls back to your
-   relay. Whatever the route, the session is end-to-end encrypted, and the host's key pair proves to
+3. The app tries the LAN first, then the DHT, which hole-punches a direct path. Whatever the route, the session is end-to-end encrypted, and the host's key pair proves to
    the app it reached a holder of the key. A session opens when you use a service and closes when
    you stop, and open TCP connections survive a switch between Wi-Fi and mobile data.
 4. The host sends its list of services. The app opens a local port per service. Each TCP
    connection to it becomes one stream in the session, with per-stream flow control; each UDP
    sender becomes a flow.
 
-The host and the relay are a single Go binary built on **pears-go**, a pure-Go implementation of
+The host is a single Go binary built on **pears-go**, a pure-Go implementation of
 the Holepunch stack that HoleBridge builds, wire-compatible with the JavaScript one. The app runs
 HoleBridge's own JavaScript engine, built from the original Holepunch libraries, in a Bare worklet
 hosted by [flutter_pear](https://github.com/andrewloable/flutter_pear)'s runtime (unmodified). Both
@@ -147,19 +156,19 @@ The numbers and the threat model are in [docs/security.md](docs/security.md).
 
 | Part | Runs on |
 |---|---|
-| Host and relay (`holebridge`) | Linux, macOS, Windows; x64 and arm64 |
-| App | Android 10+ phones, Android TV and Google TV (with VPN mode), iOS (while the app is open; VPN mode planned for M5), macOS, Windows, Linux |
+| Host (`holebridge`) | Linux, macOS, Windows; x64 and arm64 |
+| App | Android 10+ phones, Android TV and Google TV (with VPN mode), iOS (while the app is open; VPN mode planned for M5), macOS (Apple silicon), Windows and Linux (x64) |
 
 Over the internet, only outbound UDP is needed. The LAN route needs the host's LAN ports reachable
-from its own network (your OS firewall may ask). A relay needs a server with a public IPv4 address.
+from its own network (your OS firewall may ask).
 
 ## Documentation
 
 | Doc | What it covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Components, routes (LAN, direct, relay), wire protocol, platforms |
-| [docs/security.md](docs/security.md) | Key format and derivation, relay keys, threat model, rules for implementers |
-| [docs/cli.md](docs/cli.md) | Host CLI, `host.json`, relay command, the app |
+| [docs/architecture.md](docs/architecture.md) | Components, routes, wire protocol, platforms |
+| [docs/security.md](docs/security.md) | Key format and derivation, threat model, rules for implementers |
+| [docs/cli.md](docs/cli.md) | Host CLI, `host.json`, the app |
 | [docs/decisions.md](docs/decisions.md) | Decision log and open questions |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones, exit criteria, issue tracking |
 | [docs/designs/p2p-tunnel-mvp.md](docs/designs/p2p-tunnel-mvp.md) | The design behind the first release: goals, approaches considered, DX review |

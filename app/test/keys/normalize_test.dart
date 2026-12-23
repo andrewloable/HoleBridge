@@ -63,7 +63,7 @@ void main() {
       expect(() => normalizeKey('7KQM4X9TU9'), rejectsWith('length'));
     });
 
-    test('formatKey rejects input that is not 9 symbols', () {
+    test('formatKey rejects input that is neither 9 nor 18 symbols', () {
       expect(() => formatKey('7KQM4X9T'), throwsArgumentError);
     });
   });

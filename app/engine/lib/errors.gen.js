@@ -102,6 +102,17 @@ module.exports = { CODES: {
       "app"
     ]
   },
+  "HB-IDENTITY-CHANGED": {
+    "code": "HB-IDENTITY-CHANGED",
+    "title": "This is not the server you used before",
+    "problem": "the server did not prove that it is the one this app used before",
+    "cause": "HoleBridge was installed again or moved to another machine without its identity.key, or somebody else is pretending to be the server.",
+    "fix": "Run holebridge key on the server and compare the server identity it prints with the one the app shows. Trust the new server only when they are the same.",
+    "where": [
+      "engine",
+      "app"
+    ]
+  },
   "HB-IPC-DESYNC": {
     "code": "HB-IPC-DESYNC",
     "title": "Engine output out of step",
@@ -112,11 +123,21 @@ module.exports = { CODES: {
       "app"
     ]
   },
+  "HB-KEY-EXISTS": {
+    "code": "HB-KEY-EXISTS",
+    "title": "A key with this name exists",
+    "problem": "a key with this name exists already",
+    "cause": "Each scoped key needs a name of its own, and holebridge key add never replaces one.",
+    "fix": "Pick another name, or remove the old key first with holebridge key rm.",
+    "where": [
+      "go"
+    ]
+  },
   "HB-KEY-INVALID": {
     "code": "HB-KEY-INVALID",
     "title": "Key is not valid",
     "problem": "the key is not valid",
-    "cause": "A key is 9 symbols from 0 to 9 and A to Z, except U. Case, dashes and spaces do not matter.",
+    "cause": "A key is 9 symbols from 0 to 9 and A to Z, except U, or 18 for a strong key. Case, dashes and spaces do not matter.",
     "fix": "Type the key shown by holebridge key on the host, or scan its QR code.",
     "where": [
       "go",
@@ -149,7 +170,7 @@ module.exports = { CODES: {
     "code": "HB-LOOKUP-TIMEOUT",
     "title": "Host not found",
     "problem": "the app could not reach the host",
-    "cause": "No host answered for this key. The host may be off, the key may be mistyped or from another deployment, or the network may block the connection.",
+    "cause": "No host answered for this key. The host may be off, the key may be mistyped, from another deployment, replaced, removed or expired, or the network may block the connection.",
     "fix": "Check that the host is running and that the key is right. The app keeps trying on its own.",
     "where": [
       "app"
@@ -163,6 +184,28 @@ module.exports = { CODES: {
     "fix": "Start one with holebridge host or holebridge relay, or pass --config for the directory of the one that runs.",
     "where": [
       "go"
+    ]
+  },
+  "HB-PIN-REQUIRED": {
+    "code": "HB-PIN-REQUIRED",
+    "title": "This server wants a PIN",
+    "problem": "the server wants a PIN for this key",
+    "cause": "The host's owner set a PIN for the key. The QR code and the link do not carry it.",
+    "fix": "Ask the host's owner for the PIN and type it in the app.",
+    "where": [
+      "engine",
+      "app"
+    ]
+  },
+  "HB-PIN-WRONG": {
+    "code": "HB-PIN-WRONG",
+    "title": "The server refused the PIN",
+    "problem": "the server refused the PIN",
+    "cause": "The PIN is wrong or was changed. After 5 wrong PINs in a row the host looks at only one PIN a minute for that key, and then it refuses the right one too.",
+    "fix": "Check the PIN with the host's owner. If the app names a wait, try again after it.",
+    "where": [
+      "engine",
+      "app"
     ]
   },
   "HB-RELAY-KEY-MISSING": {
@@ -196,6 +239,26 @@ module.exports = { CODES: {
       "app"
     ]
   },
+  "HB-SERVICE-EXISTS": {
+    "code": "HB-SERVICE-EXISTS",
+    "title": "Service name taken",
+    "problem": "this host already has a service with that name",
+    "cause": "Each service of a host has its own name, and service add never changes a service that is already there.",
+    "fix": "Pick another name, or remove the old service first with holebridge service rm.",
+    "where": [
+      "go"
+    ]
+  },
+  "HB-STORE-UNAVAILABLE": {
+    "code": "HB-STORE-UNAVAILABLE",
+    "title": "Password store not available",
+    "problem": "the app could not open this device's password store",
+    "cause": "Host keys are kept only in the system's password store. It is locked, or on Linux it is not installed.",
+    "fix": "Unlock it and choose Retry. On Linux, install GNOME Keyring or KWallet first.",
+    "where": [
+      "app"
+    ]
+  },
   "HB-TARGET-REFUSED": {
     "code": "HB-TARGET-REFUSED",
     "title": "Service refused the connection",
@@ -226,6 +289,16 @@ module.exports = { CODES: {
     "fix": "Make the application send smaller UDP packets.",
     "where": [
       "app"
+    ]
+  },
+  "HB-UNKNOWN-KEY": {
+    "code": "HB-UNKNOWN-KEY",
+    "title": "Unknown key name",
+    "problem": "this host has no key with that name",
+    "cause": "The name is misspelled, or the key was removed.",
+    "fix": "Run holebridge key ls on the host to see the names.",
+    "where": [
+      "go"
     ]
   },
   "HB-UNKNOWN-SERVICE": {

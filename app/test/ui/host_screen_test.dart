@@ -3,6 +3,7 @@
 // controller. The FakeEngineHost records the requests the controller sends and delivers the engine's frames,
 // which is the fake client these tests need: the controller builds its own EngineClient on the host.
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -170,6 +171,12 @@ Finder _inTile(String name, Finder inside) {
 
 void main() {
   group('the host screen', () {
+    testWidgets('only iOS says that the services work only while the app is open', (tester) async {
+      await _pumpScreen(tester, await _started());
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      expect(find.textContaining('only while HoleBridge is open'), ios ? findsOneWidget : findsNothing);
+    }, variant: TargetPlatformVariant.all());
+
     testWidgets('a lan route shows the LAN badge, and a looking route shows Looking for host...', (
       tester,
     ) async {

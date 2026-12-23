@@ -26,6 +26,7 @@ require('./vpn-front.test.js')
 require('./engine.test.js')
 require('./engine-edge.test.js')
 require('./engine-reload.test.js')
+require('./access.test.js')
 require('./hold.test.js')
 require('./reload.test.js')
 // log-secrets.test.js runs the scenario suite inside its log capture, so it comes first; the next line is then

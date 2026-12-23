@@ -19,7 +19,7 @@ const (
 // Responder answers valid probes on a UDP socket with the host's LAN TCP port. It is silent to every
 // other packet. Its replay cache of seen nonces is in memory.
 type Responder struct {
-	lanKey  [32]byte
+	keys    func() []Key
 	tcpPort uint16
 	conn    net.PacketConn
 	now     func() time.Time // the host's wall clock, for the probe's freshness
@@ -35,11 +35,11 @@ type seenNonce struct {
 	at    time.Time
 }
 
-// NewResponder returns a responder for lanKey that reports tcpPort in its replies. It reads probes
-// from conn and judges their age against now.
-func NewResponder(lanKey [32]byte, tcpPort uint16, conn net.PacketConn, now func() time.Time) *Responder {
+// NewResponder returns a responder for keys, asked at each probe, that reports tcpPort in its replies. It reads
+// probes from conn and judges their age against now.
+func NewResponder(keys func() []Key, tcpPort uint16, conn net.PacketConn, now func() time.Time) *Responder {
 	return &Responder{
-		lanKey:  lanKey,
+		keys:    keys,
 		tcpPort: tcpPort,
 		conn:    conn,
 		now:     now,
@@ -66,12 +66,17 @@ func (r *Responder) Serve(ctx context.Context) error {
 			}
 			continue // a transient error on one packet; the next one may be fine
 		}
-		nonce, ok := VerifyProbe(r.lanKey, buf[:n], r.now())
-		if !ok || !r.remember(nonce) {
-			continue
+		for _, k := range r.keys() {
+			nonce, ok := VerifyProbe(k.Probe, buf[:n], r.now())
+			if !ok {
+				continue
+			}
+			if r.remember(nonce) {
+				reply := EncodeReply(k.Probe, nonce, r.tcpPort)
+				r.conn.WriteTo(reply[:], from) // UDP: a failed write is a lost reply, as on any UDP path
+			}
+			break
 		}
-		reply := EncodeReply(r.lanKey, nonce, r.tcpPort)
-		r.conn.WriteTo(reply[:], from) // UDP: a failed write is a lost reply, as on any UDP path
 	}
 }
 

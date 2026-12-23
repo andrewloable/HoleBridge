@@ -11,4 +11,8 @@ and uploads them to that release. If the changelog has a `## [<version>]` sectio
 replaces the notes written on GitHub; if it has none, the notes written on GitHub stay. Add the section in the
 commit that the tag points at.
 
+The apps are built by a second workflow (`.github/workflows/app-release.yml`): Android, and installers for macOS,
+Windows and Linux. Each half is off until its repository variable is `true` (`ANDROID_RELEASE`,
+`DESKTOP_RELEASE`). Its header lists the signing secrets, and the tag must be the version in `app/pubspec.yaml`.
+
 ## [Unreleased]

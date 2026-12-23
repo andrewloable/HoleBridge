@@ -1,5 +1,5 @@
 // Key normalization, formatting and derivation for the app engine: a typed key becomes the 9 canonical
-// symbols (docs/security.md, "The key"), and derive turns it into key pairs (docs/security.md, "Derivation").
+// symbols, or 18 for a strong key (docs/security.md, "The key"), and derive turns it into key pairs (docs/security.md, "Derivation").
 
 const b4a = require('b4a')
 const sodium = require('sodium-universal')
@@ -20,8 +20,8 @@ class HbError extends Error {
   }
 }
 
-// normalize(input) returns the 9 uppercase symbols with no separators. It throws HB-KEY-INVALID
-// with reason 'length' (not 9 symbols) or 'character' (a symbol outside the alphabet). Length is
+// normalize(input) returns the 9 or 18 uppercase symbols with no separators. It throws HB-KEY-INVALID
+// with reason 'length' (neither 9 nor 18 symbols) or 'character' (a symbol outside the alphabet). Length is
 // checked first, as in the Go and Dart suites, and counts code points. Only ASCII letters fold to
 // upper case, so no other character can read as a symbol.
 function normalize(input) {
@@ -29,14 +29,15 @@ function normalize(input) {
     .replace(/[a-z]/g, (ch) => ch.toUpperCase())
     .replace(/[ -]/g, '')
     .replace(/[OIL]/g, (ch) => READ_AS[ch])
-  if ([...symbols].length !== 9) throw new HbError('HB-KEY-INVALID', 'length')
+  const { length } = [...symbols]
+  if (length !== 9 && length !== 18) throw new HbError('HB-KEY-INVALID', 'length')
   if (!SYMBOLS.test(symbols)) throw new HbError('HB-KEY-INVALID', 'character')
   return symbols
 }
 
-// format(normalized) returns the key in three groups of three, XXX-XXX-XXX.
+// format(normalized) returns the key in groups of three, XXX-XXX-XXX.
 function format(normalized) {
-  return `${normalized.slice(0, 3)}-${normalized.slice(3, 6)}-${normalized.slice(6, 9)}`
+  return normalized.match(/.{3}/g).join('-')
 }
 
 // The Argon2id cost (docs/security.md, "Derivation"). Written as numbers, never as library constants,
@@ -102,11 +103,12 @@ async function derive(key, appKey) {
 }
 
 // deriveRelay(key, appKey) resolves to the server and member key pairs of a relay key. Like derive, it
-// normalizes the key first and throws HB-KEY-INVALID for an invalid one. appKey must be 32 bytes.
+// normalizes the key first and throws HB-KEY-INVALID for an invalid one. A relay key has no strong form. appKey must be 32 bytes.
 // Derivation: docs/security.md, "Relay keys".
 async function deriveRelay(key, appKey) {
   const normalized = normalize(key)
   checkAppKey(appKey)
+  if (normalized.length !== 9) throw new HbError('HB-KEY-INVALID', 'length')
   const root = await stretch(RELAY, normalized, appKey)
   return {
     server: keyPair(RELAY, 'server', root, appKey),

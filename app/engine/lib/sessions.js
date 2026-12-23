@@ -50,16 +50,16 @@
 // - A session that ends with an idle close or close(host) is ended by manager.close(). The manager destroys the
 //   session without a drop, so no reconnect starts.
 // - ensure() calls that wait during a reconnect fail with the next failed search. open() calls keep to their deadline.
-// - HB-VERSION-MISMATCH stops the manager's retries. The next ensure() or open() with no session replaces that manager,
+// - A final error (lib/routes.js, isFinal) stops the manager's retries. The next ensure() or open() with no session replaces that manager,
 //   unless a call is still waiting on it. While an open() still waits on it, that open() waits and fails at its own
 //   deadline, and an ensure() that arrives then fails at once with the code.
 // - close(host): the waiting calls reject with a plain Error that has no HB code, so the IPC layer chooses the reply
 //   code (spec/ipc.md). Sessions passes no HB code through from that close.
 
 const EventEmitter = require('bare-events')
+const { isFinal } = require('./routes.js')
 
 const LOOKUP_TIMEOUT = 'HB-LOOKUP-TIMEOUT'
-const VERSION_MISMATCH = 'HB-VERSION-MISMATCH'
 const CONNECTED_ROUTES = ['lan', 'direct', 'relay']
 // How long the open streams of a dropped session wait for a new session (docs/architecture.md, "Sessions and
 // reconnects"): the new session takes them over, and when none comes in time they end.
@@ -74,9 +74,9 @@ function isHbError(err) {
   return Boolean(err) && typeof err.code === 'string' && err.code.startsWith('HB-')
 }
 
-// stopped(manager): a manager that failed with a version mismatch stops retrying (lib/routes.js).
+// stopped(manager): a manager that failed with a final error stops retrying (lib/routes.js).
 function stopped(manager) {
-  return isHbError(manager.lastError) && manager.lastError.code === VERSION_MISMATCH
+  return isFinal(manager.lastError)
 }
 
 // newEntry is the state Sessions keeps for one host.
@@ -109,6 +109,12 @@ class Sessions extends EventEmitter {
     this.#clock = clock
     this.#idleMs = idleMs
     this.#wakeWaitMs = wakeWaitMs
+  }
+
+  // stopped(host) is true when the host's search ended with a final error, so nothing looks for it any more.
+  stopped(host) {
+    const entry = this.#hosts.get(host)
+    return entry !== undefined && entry.manager !== null && entry.session === null && stopped(entry.manager)
   }
 
   ensure(host) {

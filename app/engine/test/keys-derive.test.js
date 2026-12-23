@@ -37,7 +37,7 @@ function keyOf(entry) {
 
 test('host and client public keys and the LAN probe key match every key vector', catchThrows(async (t) => {
   const { keys } = load('key-derivation.json')
-  t.is(keys.length, 6, 'six key vectors')
+  t.is(keys.length, 10, 'ten key vectors, four of them strong')
   for (const [i, entry] of keys.entries()) {
     const got = await derive(keyOf(entry), hex(entry.appKey))
     t.ok(b4a.equals(got.host.publicKey, hex(entry.publicKeys.host)), `keys[${i}] host public key`)

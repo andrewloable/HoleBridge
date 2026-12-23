@@ -32,10 +32,12 @@ const hexed = (enc) => ({
 // A struct encodes its fields in order. A field with a guard is present only when the guard holds
 // for the fields before it: the handshake's lan, behind flag bit 1. An encoding may also depend on the
 // fields before it: it is called with the message so far as its last argument (the handshake's lan
-// block, whose discoveryPort is behind flag bit 5).
+// block, whose discoveryPort is behind flag bit 5). A trailing field is behind its guard too, and only the host writes
+// it: it is absent when the value has none, and when the frame ends before it.
 const field = (name, enc, when) => ({ name, enc, when })
+const trailing = (name, enc, when) => ({ name, enc, when, trailing: true })
 function struct(...fields) {
-  const present = (f, m) => !f.when || f.when(m)
+  const present = (f, m) => (!f.when || f.when(m)) && !(f.trailing && m[f.name] === undefined)
   return {
     preencode(state, m) {
       for (const f of fields) if (present(f, m)) f.enc.preencode(state, m[f.name], m)
@@ -45,7 +47,10 @@ function struct(...fields) {
     },
     decode(state) {
       const m = {}
-      for (const f of fields) if (present(f, m)) m[f.name] = f.enc.decode(state, m)
+      for (const f of fields) {
+        if ((f.when && !f.when(m)) || (f.trailing && state.start === state.end)) continue
+        m[f.name] = f.enc.decode(state, m)
+      }
       return m
     }
   }
@@ -57,6 +62,7 @@ const hexBuffer = hexed(c.buffer)
 const token = hexed(c.fixed(16))
 
 const FLAG_LAN = 2
+const FLAG_IDENTITY = 16
 const FLAG_DISCOVERY_PORT = 32
 const service = struct(
   field('name', str),
@@ -83,11 +89,14 @@ const lanBlock = {
     return lanFor(m.flags).decode(state)
   }
 }
+// The host's identity proof (docs/designs/identity-pinning.md): its public key and its signature over the session.
+const identity = struct(field('key', hexed(c.fixed32)), field('proof', hexed(c.fixed64)))
 const handshake = struct(
   field('version', uint),
   field('flags', uint),
   field('services', c.array(service)),
-  field('lan', lanBlock, (m) => (m.flags & FLAG_LAN) !== 0)
+  field('lan', lanBlock, (m) => (m.flags & FLAG_LAN) !== 0),
+  trailing('identity', identity, (m) => (m.flags & FLAG_IDENTITY) !== 0)
 )
 
 const openMsg = struct(field('stream', uint), field('service', str), field('window', uint))
@@ -106,6 +115,8 @@ const reattachedMsg = struct(field('stream', uint), field('received', uint), fie
 const servicesMsg = struct(field('services', c.array(service)))
 const flowMsg = struct(field('flow', uint), field('service', str), field('payload', hexBuffer))
 const datagramMsg = struct(field('flow', uint), field('payload', hexBuffer))
+const pinMsg = struct(field('pin', str))
+const pinRefusedMsg = struct(field('wait', uint))
 
 const ZERO_TOKEN = '00'.repeat(16)
 const TOKEN = '0102030405060708090a0b0c0d0e0f10'
@@ -190,6 +201,30 @@ const VALID = [
       },
       // The app's handshake as it will send it: resume, datagrams, discovery port and relayed (1 + 4 + 32 + 64), no lan block.
       { version: 1, flags: 101, services: [] }
+    ]
+  },
+  {
+    // Bit 4 (value 16), the host identity proof: 96 bytes at the end of the host's handshake, and none in the app's.
+    name: 'handshake-identity',
+    index: null,
+    enc: handshake,
+    values: [
+      {
+        version: 1,
+        flags: 16,
+        services: [{ name: 'ssh', kind: 3, port: 22, origins: [] }],
+        identity: { key: patternHex(32), proof: patternHex(64) }
+      },
+      // LAN on with the discovery port: the identity comes after the whole lan block (1 + 2 + 4 + 16 + 32).
+      {
+        version: 1,
+        flags: 55,
+        services: [],
+        lan: { addresses: ['203.0.113.5'], port: 253, discoveryPort: 65536 },
+        identity: { key: 'ff'.repeat(32), proof: '00'.repeat(64) }
+      },
+      // The app's handshake as it will send it: resume, datagrams, PIN, identity, discovery port and relayed.
+      { version: 1, flags: 125, services: [] }
     ]
   },
   {
@@ -297,6 +332,18 @@ const VALID = [
     ]
   },
   {
+    name: 'pin',
+    index: 11,
+    enc: pinMsg,
+    values: [{ pin: '48151623' }, { pin: '' }]
+  },
+  {
+    name: 'pinRefused',
+    index: 12,
+    enc: pinRefusedMsg,
+    values: [{ wait: 0 }, { wait: 253 }]
+  },
+  {
     name: 'unordered-datagram',
     index: null,
     enc: datagramMsg,
@@ -390,6 +437,27 @@ const invalid = [
       const r = inspect(handshake, hex)
       return r.unread > 0 && r.value.lan !== undefined && !('discoveryPort' in r.value.lan)
     }
+  },
+  {
+    // Flags 16 and one byte short of the 96 of the identity proof.
+    name: 'handshake-identity',
+    index: null,
+    hex: encodeHex(handshake, {
+      version: 1,
+      flags: 16,
+      services: [],
+      identity: { key: patternHex(32), proof: patternHex(64) }
+    }).slice(0, -2),
+    error: 'truncated',
+    defect: (hex) => inspect(handshake, hex).error === 'Out of bounds'
+  },
+  {
+    // An identity proof without bit 4: the bytes are trailing.
+    name: 'handshake-identity',
+    index: null,
+    hex: '010000' + patternHex(96),
+    error: 'trailing bytes',
+    defect: (hex) => inspect(handshake, hex).unread === 96
   },
   {
     name: 'data',

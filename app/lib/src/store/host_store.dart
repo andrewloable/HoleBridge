@@ -18,6 +18,23 @@ class Host {
   final int appKeyIndex;
 }
 
+/// The host label of a VPN name: the host's name lowercased, each run of characters other than a to z and
+/// 0 to 9 replaced by one dash, with dashes trimmed at the ends (spec/ipc.md, decided point 7).
+String vpnLabel(String hostName) =>
+    hostName.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+
+/// [name], or the first of "name 2", "name 3", ... that no host in [hosts] has. Names with the same VPN label count as the
+/// same name, because VPN names have to differ too. A name with no label becomes "Host".
+String unusedHostName(Iterable<Host> hosts, [String name = 'Host']) {
+  final taken = {for (final host in hosts) vpnLabel(host.name)};
+  final base = vpnLabel(name).isEmpty ? 'Host' : name;
+  var unused = base;
+  for (var n = 2; taken.contains(vpnLabel(unused)); n++) {
+    unused = '$base $n';
+  }
+  return unused;
+}
+
 /// Hosts, application keys and per-host state, kept in a [SecureBackend]. Every read goes to the
 /// backend, so a store over the same backend sees the same state.
 ///
@@ -54,7 +71,7 @@ class HostStore {
   });
 
   /// Removes a host and its ports, cert pins, services cache and kinds, LAN addresses, port and discovery port, Share with
-  /// my network setting, and VPN addresses.
+  /// my network setting, VPN addresses, identity and PIN.
   Future<void> removeHost(String id) => _write(() async {
     await _saveRecords((await _records()).where((record) => record.id != id).toList());
     await _backend.delete(_stateKey(id));
@@ -142,6 +159,18 @@ class HostStore {
   /// Saves the Share with my network setting of a host. Refuses an unknown host with a StateError.
   Future<void> saveShared(String hostId, bool shared) =>
       _update(hostId, (state) => state.shared = shared);
+
+  /// The identity the host proved on first contact, 64 hex digits, or empty while none is pinned
+  /// (docs/security.md#the-hosts-identity).
+  Future<String> identity(String hostId) async => (await _state(hostId)).identity;
+
+  Future<void> saveIdentity(String hostId, String identity) =>
+      _update(hostId, (state) => state.identity = identity);
+
+  /// The PIN of the host's key, or empty when none was asked for (docs/security.md#the-pin-of-a-key).
+  Future<String> keyPin(String hostId) async => (await _state(hostId)).keyPin;
+
+  Future<void> saveKeyPin(String hostId, String pin) => _update(hostId, (state) => state.keyPin = pin);
 
   /// The certificate pin of one service of a host, or null when none is set.
   Future<String?> certPins(String hostId, String service) async =>
@@ -253,8 +282,8 @@ class _Record {
 }
 
 /// The per-host state that is not the host record: services and their kinds, port hints and origins, ports,
-/// cert pins, LAN addresses, port and discovery port, the Share with my network setting, and VPN addresses. Kinds,
-/// port hints, origins, the LAN ports and the setting are read as none (off) when a state file does not have them.
+/// cert pins, LAN addresses, port and discovery port, the Share with my network setting, VPN addresses, the host's
+/// identity and the key's PIN. What a state file does not have is read as none (off).
 class _HostState {
   _HostState.fromJson(Map<String, dynamic> json)
     : services = List<String>.from(json['services'] as List? ?? const []),
@@ -267,6 +296,8 @@ class _HostState {
       lanPort = (json['lanPort'] as int?) ?? 0,
       lanDiscoveryPort = (json['lanDiscoveryPort'] as int?) ?? 0,
       shared = (json['shared'] as bool?) ?? false,
+      identity = (json['identity'] as String?) ?? '',
+      keyPin = (json['keyPin'] as String?) ?? '',
       ports = Map<String, int>.from(json['ports'] as Map? ?? const {}),
       pins = Map<String, String>.from(json['pins'] as Map? ?? const {}),
       lan = List<String>.from(json['lan'] as List? ?? const []),
@@ -279,6 +310,8 @@ class _HostState {
   int lanPort;
   int lanDiscoveryPort;
   bool shared;
+  String identity;
+  String keyPin;
   final Map<String, int> ports;
   final Map<String, String> pins;
   List<String> lan;
@@ -292,6 +325,8 @@ class _HostState {
     'lanPort': lanPort,
     'lanDiscoveryPort': lanDiscoveryPort,
     'shared': shared,
+    'identity': identity,
+    'keyPin': keyPin,
     'ports': ports,
     'pins': pins,
     'lan': lan,

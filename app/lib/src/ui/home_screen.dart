@@ -18,6 +18,7 @@ class HomeScreen extends StatefulWidget {
     this.isTv = false,
     this.onAddFromPhone,
     this.initialLink,
+    this.onHandoffLink,
     this.onOpenSettings,
   });
 
@@ -28,6 +29,7 @@ class HomeScreen extends StatefulWidget {
   final bool isTv;
   final VoidCallback? onAddFromPhone;
   final String? initialLink;
+  final void Function(String link)? onHandoffLink;
 
   /// Passed to the add-host screen, which shows the Settings button while the store holds no host.
   final VoidCallback? onOpenSettings;
@@ -61,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
             isTv: widget.isTv,
             onAddFromPhone: widget.onAddFromPhone,
             initialLink: widget.initialLink,
+            onHandoffLink: widget.onHandoffLink,
             onOpenSettings: widget.onOpenSettings,
           );
         }

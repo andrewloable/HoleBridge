@@ -12,5 +12,8 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "QrScanner") {
+      registrar.register(QrScannerFactory(messenger: registrar.messenger()), withId: "holebridge/qr_scanner")
+    }
   }
 }

@@ -97,14 +97,40 @@ type Limits struct {
 	ReceiveBudget          int      `json:"receiveBudget"`
 }
 
-// Config is host.json. Key and Relay hold the canonical 9-symbol form; the file shows them as
-// XXX-XXX-XXX.
+// ScopedKey is an extra key that opens only the services it names (docs/designs/scoped-keys.md). Key holds the
+// canonical form, as Config.Key does. AppKey is the key's own application key, 64 lowercase hex digits: never the
+// deployment's.
+type ScopedKey struct {
+	Key      string   `json:"key"`
+	AppKey   string   `json:"appKey"`
+	Services []string `json:"services"`
+	// Expires is when the key stops working; zero is never. The host key has no such time, so nobody locks themselves
+	// out (docs/designs/expiring-keys.md).
+	Expires time.Time `json:"expires,omitzero"`
+	PIN     string    `json:"pin,omitempty"` // the key's PIN, or empty (docs/designs/pin.md): a secret, like the key
+}
+
+// Expired reports whether the key no longer works at now, by the wall clock.
+func (k ScopedKey) Expired(now time.Time) bool {
+	return !k.Expires.IsZero() && !now.Before(k.Expires)
+}
+
+// maxScopedKeys is how many scoped keys a host holds: each is a DHT server and a key to try on every LAN probe.
+const maxScopedKeys = 16
+
+// MainKey is the name of the host key where keys are listed by name. No scoped key can have it.
+const MainKey = "main"
+
+// Config is host.json. Key and Relay hold the canonical form, without dashes; the file shows them in groups of
+// three. Keys holds the scoped keys by name. PIN is the PIN of the host key, or empty.
 type Config struct {
-	Key      string             `json:"key,omitempty"`
-	Services map[string]Service `json:"services"`
-	LAN      LANConfig          `json:"lan"`
-	Relay    string             `json:"relay,omitempty"`
-	Limits   Limits             `json:"limits"`
+	Key      string               `json:"key,omitempty"`
+	PIN      string               `json:"pin,omitempty"`
+	Keys     map[string]ScopedKey `json:"keys,omitempty"`
+	Services map[string]Service   `json:"services"`
+	LAN      LANConfig            `json:"lan"`
+	Relay    string               `json:"relay,omitempty"`
+	Limits   Limits               `json:"limits"`
 }
 
 // defaultLAN is the lan object a file without one gets: enabled, and the two provisional ports.
@@ -201,6 +227,12 @@ func Load(dir string) (*Config, error) {
 	if c.Relay, err = normalizeKey(c.Relay, "relay key"); err != nil {
 		return nil, err
 	}
+	for name, k := range c.Keys {
+		if k.Key, err = normalizeKey(k.Key, "a scoped key"); err != nil {
+			return nil, err
+		}
+		c.Keys[name] = k
+	}
 	if err := c.check(); err != nil {
 		return nil, err
 	}
@@ -211,6 +243,8 @@ func Load(dir string) (*Config, error) {
 // keeps.
 type hostFile struct {
 	Key      string                     `json:"key,omitempty"`
+	PIN      string                     `json:"pin,omitempty"`
+	Keys     map[string]ScopedKey       `json:"keys,omitempty"`
 	Services map[string]Service         `json:"services"`
 	LAN      map[string]json.RawMessage `json:"lan"`
 	Relay    string                     `json:"relay,omitempty"`
@@ -244,8 +278,15 @@ func Save(dir string, c *Config) error {
 	if err != nil {
 		return err
 	}
+	scoped := make(map[string]ScopedKey, len(c.Keys))
+	for name, k := range c.Keys {
+		k.Key = keys.Format(k.Key)
+		scoped[name] = k
+	}
 	out := hostFile{
 		Key:      keys.Format(c.Key),
+		PIN:      c.PIN,
+		Keys:     scoped,
 		Services: c.Services,
 		LAN:      lan,
 		Relay:    keys.Format(c.Relay),
@@ -378,6 +419,9 @@ func (c *Config) check() error {
 	if !canonicalKey(c.Relay) {
 		return invalid("relay key is not a valid key")
 	}
+	if c.PIN != "" && !keys.ValidPIN(c.PIN) {
+		return invalid("the pin is not 8 digits")
+	}
 	if len(c.Services) > maxServices {
 		return invalid("services: at most " + strconv.Itoa(maxServices) + " per host")
 	}
@@ -401,9 +445,45 @@ func (c *Config) check() error {
 			return invalid("service idle")
 		}
 	}
+	if err := c.checkScopedKeys(); err != nil {
+		return err
+	}
 	for _, p := range []int{c.LAN.DiscoveryPort, c.LAN.Port} {
 		if p < 1 || p > 65535 {
 			return invalid("LAN port")
+		}
+	}
+	return nil
+}
+
+// checkScopedKeys refuses a scoped key that would open something its owner did not decide: a service that does not
+// exist now would open by itself once one with that name is added.
+func (c *Config) checkScopedKeys() error {
+	if len(c.Keys) > maxScopedKeys {
+		return invalid("keys: at most " + strconv.Itoa(maxScopedKeys) + " per host")
+	}
+	seen := map[string]bool{}
+	for name, k := range c.Keys {
+		if !ValidServiceName(name) || name == MainKey {
+			return invalid("scoped key name")
+		}
+		if k.Key == "" || !canonicalKey(k.Key) {
+			return invalid("a scoped key is not a valid key")
+		}
+		if b, err := keys.ParseAppKey(k.AppKey); err != nil || keys.FormatAppKey(b) != k.AppKey {
+			return invalid("the appKey of a scoped key is not 64 lowercase hex digits")
+		}
+		if k.PIN != "" && !keys.ValidPIN(k.PIN) {
+			return invalid("the pin of a scoped key is not 8 digits")
+		}
+		if seen[k.Key+k.AppKey] {
+			return invalid("two scoped keys are the same")
+		}
+		seen[k.Key+k.AppKey] = true
+		for _, s := range k.Services {
+			if _, ok := c.Services[s]; !ok {
+				return invalid("a scoped key names a service that does not exist")
+			}
 		}
 	}
 	return nil
@@ -421,7 +501,7 @@ func normalizeKey(s, field string) (string, error) {
 	return k, nil
 }
 
-// canonicalKey reports whether s is empty or already in the canonical 9-symbol form.
+// canonicalKey reports whether s is empty or already in the canonical form.
 func canonicalKey(s string) bool {
 	if s == "" {
 		return true

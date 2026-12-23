@@ -23,4 +23,10 @@ interface WebViewOps {
 
     /** A trusted tap at ([x], [y]) in WebView [webViewId]'s physical pixels; NoSuchElementException without it. */
     fun tap(webViewId: Long, x: Float, y: Float)
+
+    /**
+     * A mouse wheel event at ([x], [y]) in WebView [webViewId] that scrolls what is there by [dy], down when
+     * positive, all in physical pixels; NoSuchElementException without it.
+     */
+    fun wheel(webViewId: Long, x: Float, y: Float, dy: Float)
 }

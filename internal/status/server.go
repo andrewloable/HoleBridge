@@ -62,6 +62,7 @@ type Status struct {
 	Sessions []Session      `json:"sessions"`
 	NAT      dhtrpc.NATInfo `json:"nat"`
 	Relay    bool           `json:"relay"`
+	Identity string         `json:"identity,omitempty"` // the fingerprint of the host's identity, which is no secret
 }
 
 // Service is one configured service, by name and kind.
@@ -72,6 +73,7 @@ type Service struct {
 
 // Session is one connection: its route, its streams and flows, and the bytes it carried.
 type Session struct {
+	Key      string `json:"key"` // the name of the key it came in on, never the key
 	Route    string `json:"route"`
 	Streams  int    `json:"streams"`
 	Flows    int    `json:"flows"`

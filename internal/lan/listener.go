@@ -40,19 +40,27 @@ var (
 	errFrameTooLarge = errors.New("lan: handshake frame too large")
 )
 
-// Listener accepts LAN TCP connections, runs the Noise handshake on each under the host key, and
-// returns the streams whose remote static key the admit function accepts.
+// Key is one key the LAN route serves: the host key pair the app dials, which remote static keys it admits, and
+// the secret of its probes. A host has one for its main key and one per scoped key (docs/designs/scoped-keys.md).
+// Admit is called from several goroutines, so it must be safe for concurrent use.
+type Key struct {
+	Host  noise.KeyPair
+	Admit func(remote [32]byte) bool
+	Probe [32]byte
+}
+
+// Listener accepts LAN TCP connections, runs the Noise handshake on each under the key the app dialed, and
+// returns the streams whose remote static key that key admits.
 //
 // Each accepted connection holds an unauthenticated slot, in total and for its source IP, until it is
 // proven: until the first message it sends decrypts under the session keys (see handshake). A
 // connection that arrives when a cap is full is closed at accept and counted, and so is one that
 // reaches the handshake deadline unproven.
 type Listener struct {
-	ln      net.Listener
-	hostKey noise.KeyPair
-	admit   func(remote [32]byte) bool
-	cfg     ListenerConfig
-	now     func() time.Time
+	ln   net.Listener
+	keys func() []Key
+	cfg  ListenerConfig
+	now  func() time.Time
 
 	streams chan *secretstream.Stream // admitted streams, until Accept takes them
 	done    chan struct{}             // closed when the accept loop ends, which is when ln is closed
@@ -64,10 +72,9 @@ type Listener struct {
 	lastLog  time.Time      // when a refusal was last logged; zero before the first
 }
 
-// NewListener serves the LAN TCP port ln under hostKey, and starts accepting connections at once.
-// admit decides which remote static keys get a stream. It is called from several goroutines, so it
-// must be safe for concurrent use. cfg sets the limits.
-func NewListener(ln net.Listener, hostKey noise.KeyPair, admit func(remote [32]byte) bool, cfg ListenerConfig) *Listener {
+// NewListener serves the LAN TCP port ln under keys, and starts accepting connections at once. keys is asked at
+// each connection, from several goroutines, so a key can come and go while the listener runs. cfg sets the limits.
+func NewListener(ln net.Listener, keys func() []Key, cfg ListenerConfig) *Listener {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
@@ -80,8 +87,7 @@ func NewListener(ln net.Listener, hostKey noise.KeyPair, admit func(remote [32]b
 	}
 	l := &Listener{
 		ln:      ln,
-		hostKey: hostKey,
-		admit:   admit,
+		keys:    keys,
 		cfg:     cfg,
 		now:     now,
 		streams: make(chan *secretstream.Stream),
@@ -222,20 +228,20 @@ func (l *Listener) handshake(conn net.Conn) (*secretstream.Stream, error) {
 		return nil, err
 	}
 	guard := &frameGuard{Conn: conn, limit: maxNoiseMessage}
-	hs := noise.NewResponder(l.hostKey, nil)
 	msg1, err := readFrame(guard, maxNoiseMessage)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := hs.Recv(msg1); err != nil {
-		return nil, err
+	hs, admit := l.respond(msg1)
+	if hs == nil {
+		return nil, errNotAdmitted
 	}
 	msg2, err := hs.Send(nil)
 	if err != nil {
 		return nil, err
 	}
 	tx, rx, hash, peer := hs.Result()
-	if !l.admit(peer) {
+	if !admit(peer) {
 		return nil, errNotAdmitted
 	}
 	if err := writeFrame(conn, msg2); err != nil {
@@ -258,6 +264,18 @@ func (l *Listener) handshake(conn net.Conn) (*secretstream.Stream, error) {
 		return nil, err
 	}
 	return st, nil
+}
+
+// respond finds the key that msg1, the app's first Noise message, was made for: the message decrypts under that
+// host key only. It returns the handshake after msg1 with the key's admit function, or nil when no key fits.
+func (l *Listener) respond(msg1 []byte) (*noise.Handshake, func(remote [32]byte) bool) {
+	for _, k := range l.keys() {
+		hs := noise.NewResponder(k.Host, nil)
+		if _, err := hs.Recv(msg1); err == nil {
+			return hs, k.Admit
+		}
+	}
+	return nil, nil
 }
 
 // readFrame reads one frame: a 3-byte little-endian length, then the payload. A frame longer than

@@ -21,7 +21,7 @@ docker compose up -d
 ```
 
 The host starts with no services. Its config directory is the `holebridge` volume, mounted at `/config`;
-it holds `host.json` and `app.key`, so keep the volume across upgrades.
+it holds `host.json`, `app.key` and `identity.key`, so keep the volume across upgrades.
 
 ## Add services
 
@@ -53,7 +53,7 @@ carry the deployment's application key, so share them only with people you trust
 
 Do not add `tty: true` to the holebridge service, and do not read the key with `docker compose logs`. The
 banner prints the key block only when stdout is a terminal, so without a tty the logs hold the Hosting,
-LAN, Internet and Relay lines and never the key.
+LAN and Internet lines and never the key.
 
 ## Upgrade
 

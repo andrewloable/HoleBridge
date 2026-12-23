@@ -63,6 +63,7 @@ type rawApp struct {
 	hs        chan protocol.Handshake
 	handshake protocol.Handshake     // the host's handshake, set before rawOver returns
 	got       chan any               // the channel messages the host sends, decoded, in arrival order
+	ended     chan struct{}          // closed when the connection has ended
 	unordered chan protocol.Datagram // the unordered messages the host sends: the DHT route's datagrams
 }
 
@@ -92,7 +93,7 @@ func (r *rig) rawConnect(t *testing.T, flags uint64) *rawApp {
 func rawOver(t *testing.T, conn *secretstream.Stream, flags uint64, onHandshake func(*appTransport)) *rawApp {
 	t.Helper()
 	a := &rawApp{t: t, conn: conn, tr: &appTransport{conn: conn},
-		hs: make(chan protocol.Handshake, 1), got: make(chan any, 256), unordered: make(chan protocol.Datagram, 256)}
+		hs: make(chan protocol.Handshake, 1), ended: make(chan struct{}), got: make(chan any, 256), unordered: make(chan protocol.Datagram, 256)}
 	t.Cleanup(func() { conn.Close() })
 	m := protomux.New(a.tr)
 	ch := m.CreateChannel(protomux.ChannelOptions{
@@ -125,6 +126,7 @@ func rawOver(t *testing.T, conn *secretstream.Stream, flags uint64, onHandshake 
 		})
 	}
 	go func() {
+		defer close(a.ended)
 		for raw := range conn.Messages() {
 			if d, err := protocol.DecodeUnordered(raw); err == nil {
 				select {

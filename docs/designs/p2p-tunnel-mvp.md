@@ -224,7 +224,8 @@ Success is judged per platform.
 - Cold connect from mobile data to a home host takes under 10 s at p50; a LAN connect takes under
   2 s.
 - Playback survives a switch between Wi-Fi and mobile data with no visible interruption.
-- With both ends on mobile data, the connection works through your own relay.
+- With the phone on mobile data and the home server behind carrier NAT, the connection works through
+  your own relay.
 - Nobody types a port number to open a web service in the app.
 
 ## Distribution Plan

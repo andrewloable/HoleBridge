@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// The secure storage the host store writes to: string values under string keys
@@ -9,6 +10,12 @@ abstract class SecureBackend {
   Future<void> write(String k, String v);
 
   Future<void> delete(String k);
+}
+
+/// The platform's secure storage could not be opened (HB-STORE-UNAVAILABLE): a locked keychain, or a Linux desktop with no
+/// password store. It carries no detail, because a platform's message can name an entry.
+class StoreUnavailable implements Exception {
+  const StoreUnavailable();
 }
 
 /// The production backend: the platform's secure storage (Keychain on Apple platforms, Keystore-backed
@@ -24,12 +31,20 @@ class SecureStorageBackend implements SecureBackend {
 
   final FlutterSecureStorage _storage;
 
-  @override
-  Future<String?> read(String k) => _storage.read(key: k);
+  Future<T> _open<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on PlatformException {
+      throw const StoreUnavailable();
+    }
+  }
 
   @override
-  Future<void> write(String k, String v) => _storage.write(key: k, value: v);
+  Future<String?> read(String k) => _open(() => _storage.read(key: k));
 
   @override
-  Future<void> delete(String k) => _storage.delete(key: k);
+  Future<void> write(String k, String v) => _open(() => _storage.write(key: k, value: v));
+
+  @override
+  Future<void> delete(String k) => _open(() => _storage.delete(key: k));
 }

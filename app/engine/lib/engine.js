@@ -271,18 +271,38 @@ function createEngine({
     if (h === undefined) throw usage('the host is not connected')
     const manager = new RouteManager({
       findLan: () => lanSearch(h),
-      connectLan: ({ address, port }) => connectLan({ address, port, key: h.key, appKey: h.appKey }),
+      connectLan: ({ address, port }) => connectLan({ address, port, key: h.key, appKey: h.appKey, identity: h.identity, pin: h.pin }),
       connectDht: async () =>
-        connectDirect({ dht: await getDht(), key: h.key, appKey: h.appKey, relayKey: relay ? relay.key : undefined }),
+        connectDirect({
+          dht: await getDht(),
+          key: h.key,
+          appKey: h.appKey,
+          relayKey: relay ? relay.key : undefined,
+          identity: h.identity,
+          pin: h.pin
+        }),
       localAddresses,
       clock
     })
     manager.on('route', (state, session) => {
       h.route = state
       emit('route', { host, route: state })
+      if (session && session.identity !== '' && h.identity === '') {
+        // First contact: the host is held to this identity from now on, and the app remembers it.
+        h.identity = session.identity
+        emit('identity', { host, identity: h.identity, trusted: true })
+      }
+      if (state === 'unreachable') askApp(host, manager.lastError)
       if (session) bind(h, session).catch((err) => log.warn('the services could not be bound', { code: err.code }))
     })
     return manager
+  }
+
+  // askApp tells the app about a refusal that only the user can settle: a server with another identity, or a PIN.
+  function askApp(host, error) {
+    if (error.code === 'HB-IDENTITY-CHANGED') emit('identity', { host, identity: error.identity, trusted: false })
+    if (error.code === 'HB-PIN-REQUIRED') emit('pin', { host, wrong: false, wait: 0 })
+    if (error.code === 'HB-PIN-WRONG') emit('pin', { host, wrong: true, wait: error.wait })
   }
 
   const sessions = new Sessions({ clock, routeManagerFor })
@@ -314,11 +334,13 @@ function createEngine({
     emit('lan', { host, addresses: kept, port, discoveryPort: probe })
   })
 
-  function newHost({ host, key, appKey, bindAddress, remembered, lan }) {
+  function newHost({ host, key, appKey, identity, pin, bindAddress, remembered, lan }) {
     const h = {
       host,
       key,
       appKey,
+      identity, // the host's identity: connect's, or the first one it proved; '' for none (lib/identity.js)
+      pin, // the key's PIN, '' for none: a secret, never logged
       bindAddress,
       remembered, // service -> port: the ports the app saved, then the ports bound
       lan, // { addresses, port, discoveryPort }: connect's lan block, replaced by each later handshake's (the lan event)
@@ -687,8 +709,10 @@ function createEngine({
   async function connect(body) {
     const host = body.host
     if (host === '') throw usage('the host name is empty')
-    if (hosts.has(host)) throw usage('the host is already connected')
+    const old = hosts.get(host)
+    if (old !== undefined && !sessions.stopped(host)) throw usage('the host is already connected')
     keys.normalize(body.key)
+    if (!/^([0-9a-f]{64})?$/.test(body.identity)) throw usage('the identity is not 64 hex digits')
     if (!BINDS.includes(body.bind)) throw usage('bind is neither 127.0.0.1 nor 0.0.0.0')
     for (const p of body.ports) checkPort(p.port, 'a saved port')
     checkPort(body.lan.port, 'the LAN port')
@@ -701,8 +725,23 @@ function createEngine({
       if (p.port > 0) remembered[p.service] = p.port
     }
     const lan = { addresses: body.lan.addresses, port: body.lan.port, discoveryPort: body.lan.discoveryPort ?? 0 }
-    const h = newHost({ host, key: body.key, appKey: body.appKey, bindAddress: body.bind, remembered, lan })
+    const h = newHost({
+      host,
+      key: body.key,
+      appKey: body.appKey,
+      identity: body.identity,
+      pin: body.pin,
+      bindAddress: body.bind,
+      remembered,
+      lan
+    })
     hosts.set(host, h)
+    // The search of old stopped on a final error (lib/routes.js). Once old has let go of its local ports, the ensure() below starts
+    // a new route manager.
+    if (old !== undefined) {
+      await closeHost(old).catch(noop)
+      if (h.closed) throw usage('the host was closed')
+    }
 
     // The reply comes when a route is chosen. A failed search keeps the host registered: it retries until close.
     let session

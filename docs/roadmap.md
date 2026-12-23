@@ -43,7 +43,7 @@ rule, and the [design](designs/p2p-tunnel-mvp.md) says what happens if it fails.
 - **Direct dial:** the app engine (hyperdht in Bare) dials a key-derived host key pair directly,
   with the client-key firewall, on the local testnet and across real NATs.
 - **pears-go feasibility (pure Go, decisions D32):** a Go node completes the Noise handshake with a
-  JS hyperdht 6.x peer, announces and looks up through dht-rpc, and connects across a real NAT. The
+  JS hyperdht 6.x peer, announces and looks up through dht-rpc, and connects across a real NAT (Go host at home, JS client away). The
   pure-Go UDX port is measured against JS UDX on the LAN; a gap is a performance task, never a
   switch to cgo.
 - **Sockets in the worklet (decisions D5):** loopback listeners and outbound TCP on every app
@@ -92,19 +92,21 @@ HoleBridge host and relay. No cgo; builds with `CGO_ENABLED=0`.
   checked against libsodium vectors.
 - Protomux.
 - blind-relay, server and client.
-- Interop CI against JS hyperdht on a local testnet, plus a cross-NAT rig: Go↔Go, Go server ↔ JS
-  client, JS server ↔ Go client.
+- Interop CI against JS hyperdht on a local testnet: Go↔Go, Go server ↔ JS client, JS server ↔ Go
+  client. Plus a cross-NAT run of the shipped direction: a Go server at home, a JS client away
+  (decisions D41).
 
-**Done when:** all three interop directions pass on the testnet and across a real NAT, including
-through a pears-go relay, and the library's own tests cover every message it encodes.
+**Done when:** all three interop directions pass on the testnet, the Go server with a JS client passes
+across a real NAT, both including through a pears-go relay, and the library's own tests cover every
+message it encodes.
 
 ## M2. MVP: every route
 
 Epic: `HoleBridge-hb5`
 
 **Goal:** many named **TCP and UDP** services under one key (decisions D33), reachable over the
-**LAN, direct and relay** routes, surviving network switches, from the app on desktops, Android
-phones and Android TV.
+**LAN and direct** routes, surviving network switches, from the app on desktops, Android
+phones and Android TV. The relay route is built and tested, but stays out of this release (decisions D42).
 
 - **Scaffold:** Go module, Flutter app with its engine bundle in `app/engine/` (built with
   `bare-pack`, started via `BareWorklet.start(bundlePath:)`), CI.
@@ -124,8 +126,7 @@ phones and Android TV.
   - owns `host.json` and forwards only to configured targets;
   - detects service kinds and prints the QR code and link.
 - **Conformance:** shared vectors (key, golden frames) and Go↔JS interop tests in CI.
-- **Go CLI:** `share`, `host`, `service`, `key`, `app-key`, `relay`; error codes with docs
-  entries.
+- **Go CLI:** `share`, `host`, `service`, `key`, `app-key`; error codes with docs entries.
 - **Install:** the install script and the Docker image (decisions D22); example compose setups
   for common home-lab stacks.
 - **App:**
@@ -139,7 +140,7 @@ phones and Android TV.
     (decisions D37);
   - the diagnostics screen.
 - **Docs that ship with it:** `docs/install.md`, `docs/apps.md` (using native apps through
-  HoleBridge), [docs/relay.md](relay.md) (VPS walkthrough), `docs/errors.md`.
+  HoleBridge), `docs/errors.md`.
 - **The key-link page:** on the project domain (decisions Q8); it also serves the TV handoff
   link.
 - **Tests and checks:** end-to-end tests at each layer, and the real-network checklist.
@@ -162,10 +163,13 @@ phones and Android TV.
     forwarded.
 - **Go↔JS interop tests** pass in CI on Linux, macOS and Windows: the Go host against the JS app
   engine on the testnet, plus the shared vectors.
-- **The real-network checklist** passes by hand:
+- **The real-network checklist** passes by hand, always with a Linux, Windows or macOS host
+  (decisions D41):
   - a TV on the host's LAN connects over the LAN route;
   - a phone on another network connects directly;
-  - with both on mobile data, it connects through the relay;
+  - with the phone on mobile data and the home server behind carrier NAT, it connects through the
+    relay;
+  - a Linux, a Windows and a macOS host each serve a phone and a desktop client;
   - a Wi-Fi to mobile-data switch keeps playback going;
   - a DNS query works through a `udp` service on every route;
   - a TV gets a host from a phone by handoff;
@@ -189,8 +193,8 @@ Epic: `HoleBridge-box`
 
 Epic: `HoleBridge-ped`
 
-Scoped keys (unless Q10 pulls them into the MVP), expiring keys, PIN, host identity pinning,
-18-symbol strong keys ([security.md](security.md#planned-hardening-options-m4)).
+Scoped keys, expiring keys, PIN, host identity pinning and 18-symbol strong keys. They ship in the first release
+([decisions](decisions.md) Q10, D44 to D48). The designs are in [designs/](designs/).
 
 **Done when:** each has end-to-end tests and security.md describes them as built.
 

@@ -95,6 +95,24 @@ class WebViewShimChannelTest {
     }
 
     @Test
+    fun k5bWheelPassesTheIdPositionAndDistance() {
+        val good = mapOf("id" to 42, "x" to 25.0, "y" to 50.0, "dy" to -30.0)
+        val ops = FakeOps()
+        val result = call(ops, "wheel", good)
+
+        assertEquals(listOf("wheel:42:25.0,50.0:-30.0"), ops.calls)
+        assertEquals(listOf<Any?>(null), result.successValues)
+
+        for (missing in good.keys) {
+            val refused = FakeOps()
+            assertEquals("without $missing", listOf("BAD_ARGUMENT"), call(refused, "wheel", good - missing).errorCodes)
+            assertTrue(refused.calls.isEmpty())
+        }
+        val gone = call(FakeOps(throwOnTap = NoSuchElementException()), "wheel", good)
+        assertEquals(listOf("NO_SUCH_WEBVIEW"), gone.errorCodes)
+    }
+
+    @Test
     fun k6DeleteProfileAnswersOpsAndOtherMethodsAreNotImplemented() {
         for (answer in listOf(true, false)) {
             val ops = FakeOps(deleted = answer)
@@ -139,6 +157,11 @@ class WebViewShimChannelTest {
         override fun tap(webViewId: Long, x: Float, y: Float) {
             throwOnTap?.let { throw it }
             calls += "tap:$webViewId:$x,$y"
+        }
+
+        override fun wheel(webViewId: Long, x: Float, y: Float, dy: Float) {
+            throwOnTap?.let { throw it }
+            calls += "wheel:$webViewId:$x,$y:$dy"
         }
     }
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,10 +20,13 @@ func init() {
 	commands["app-key"] = appKeyCmd
 }
 
-// keyCmd is holebridge key [--rotate | --set <key>]. With no option it prints the host key, its QR
+// keyCmd is holebridge key [--rotate [--strong] | --set <key> | --pin | --no-pin]. With no option it prints the host key, its QR
 // code and its link, and creates the host key and app.key on first use.
 func keyCmd(args []string, env Env, configDir string) error {
 	rotate, rest := takeFlag(args, "--rotate")
+	strong, rest := takeFlag(rest, "--strong")
+	pin, rest := takeFlag(rest, "--pin")
+	noPIN, rest := takeFlag(rest, "--no-pin")
 	words, opts, err := splitFlags(rest, "set")
 	if err != nil {
 		return err
@@ -34,20 +38,28 @@ func keyCmd(args []string, env Env, configDir string) error {
 	if rotate && hasSet {
 		return usage("key --rotate and key --set cannot be used together")
 	}
+	if (pin || noPIN) && (rotate || hasSet || pin && noPIN) {
+		return usage("--pin and --no-pin go alone")
+	}
+	if strong && !rotate {
+		return usage("--strong goes with key --rotate")
+	}
 	dir, err := requireDir(configDir, env)
 	if err != nil {
 		return err
 	}
 	switch {
 	case rotate:
-		return rotateKey(dir, env)
+		return rotateKey(dir, strong, env)
 	case hasSet:
 		return setHostKey(dir, value, env)
+	case pin || noPIN:
+		return setPIN(dir, pin, env)
 	}
 	return showKey(dir, env)
 }
 
-// showKey prints the host key, its QR code and the key link. The link carries the application key,
+// showKey prints the host key, its QR code, the key link and the fingerprint of the host's identity. The link carries the application key,
 // so app.key is created here when it is absent.
 func showKey(dir string, env Env) error {
 	appKey, err := loadOrCreateAppKey(dir)
@@ -68,8 +80,55 @@ func showKey(dir string, env Env) error {
 	if err != nil {
 		return err
 	}
+	identity, err := config.LoadIdentity(dir)
+	if err != nil {
+		return err
+	}
 	fmt.Fprint(env.Stdout, block)
+	if c.PIN != "" {
+		fmt.Fprintln(env.Stdout, pinSet)
+	}
+	fmt.Fprintf(env.Stdout, "Server identity: %s (the app shows the same for this server)\n", fingerprintOf(identity))
 	return nil
+}
+
+// pinSet is the line that says a key has a PIN, where the key is shown: what is shown there gets passed on, and the PIN
+// must not travel with it.
+const pinSet = "PIN: set; people need it besides this code, so tell it to them yourself"
+
+// setPIN draws a new PIN for the host key, or takes it away. It prints the PIN, which is shown nowhere else.
+func setPIN(dir string, on bool, env Env) error {
+	c, err := loadHost(dir, true)
+	if err != nil {
+		return err
+	}
+	c.PIN = ""
+	if on {
+		c.PIN = keys.NewPIN()
+	}
+	if err := config.Save(dir, c); err != nil {
+		return err
+	}
+	if on {
+		printPIN(env, c.PIN)
+	} else {
+		fmt.Fprintln(env.Stdout, "The key needs no PIN now.")
+	}
+	applyToHost(dir, env)
+	return nil
+}
+
+// printPIN prints a PIN that was just drawn, in two groups of four.
+func printPIN(env Env, pin string) {
+	fmt.Fprintf(env.Stdout, "PIN: %s %s\nTell it to people yourself: the QR code and the link do not carry it. It is not shown again.\n", pin[:4], pin[4:])
+}
+
+// fingerprintOf is the fingerprint of a host's identity key, or "" for none.
+func fingerprintOf(identity ed25519.PrivateKey) string {
+	if identity == nil {
+		return ""
+	}
+	return keys.Fingerprint(identity.Public().(ed25519.PublicKey))
 }
 
 // keyBlock returns the key lines of a host's banner and of holebridge key: the Key line with its dashes, the QR
@@ -89,14 +148,19 @@ func keyBlock(hostKey string, appKey [32]byte) (string, error) {
 	return b.String(), nil
 }
 
-// rotateKey replaces the host key and prints no key; holebridge key shows the new one. On a running
-// host the old key stays active until the host restarts.
-func rotateKey(dir string, env Env) error {
+// rotateKey replaces the host key and prints no key; holebridge key shows the new one. The new key has 18
+// symbols when strong is set or the old key had 18, else 9. On a running host the old key stays active until
+// the host restarts.
+func rotateKey(dir string, strong bool, env Env) error {
 	c, err := loadHost(dir, true)
 	if err != nil {
 		return err
 	}
-	c.Key = keys.Generate()
+	if strong || len(c.Key) == keys.StrongLen {
+		c.Key = keys.GenerateStrong()
+	} else {
+		c.Key = keys.Generate()
+	}
 	if err := config.Save(dir, c); err != nil {
 		return err
 	}

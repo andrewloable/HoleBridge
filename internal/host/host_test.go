@@ -42,6 +42,7 @@ type rig struct {
 	hostPub   [32]byte
 	clientKey ed25519.PrivateKey // the derived client key pair
 	logs      *syncBuffer
+	identity  ed25519.PrivateKey // the identity startHost gives the host, nil for none
 }
 
 // newRig starts a testnet and derives the host and client key pairs from a random key and application key.
@@ -96,10 +97,11 @@ func (r *rig) hostConfig(t *testing.T, services map[string]config.Service, limit
 func (r *rig) startHost(t *testing.T, cfg *config.Config, dial func(context.Context, string, string) (net.Conn, error)) {
 	t.Helper()
 	h, err := New(cfg, r.appKey, Options{
-		DHT:   r.tn.Nodes[0],
-		Dial:  dial,
-		Clock: time.Now,
-		Log:   log.New(r.logs, slog.LevelDebug),
+		DHT:      r.tn.Nodes[0],
+		Dial:     dial,
+		Clock:    time.Now,
+		Log:      log.New(r.logs, slog.LevelDebug),
+		Identity: r.identity,
 	})
 	failIfStub(t, err)
 	if err != nil {

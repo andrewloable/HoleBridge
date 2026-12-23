@@ -71,7 +71,7 @@ func serviceAdd(args []string, env Env, configDir string) error {
 		return err
 	}
 	if _, ok := c.Services[name]; ok {
-		return fmt.Errorf("service %s already exists: run service rm %s first, or pick another name", name, name)
+		return errs.E("HB-SERVICE-EXISTS", name, nil)
 	}
 	c.Services[name] = config.Service{
 		Target: net.JoinHostPort(host, strconv.Itoa(port)),
@@ -85,7 +85,7 @@ func serviceAdd(args []string, env Env, configDir string) error {
 	return nil
 }
 
-// serviceRm is holebridge service rm <name>.
+// serviceRm is holebridge service rm <name>. It takes the service out of the scoped keys too.
 func serviceRm(args []string, env Env, configDir string) error {
 	words, _, err := splitFlags(args)
 	if err != nil {
@@ -114,8 +114,21 @@ func serviceRm(args []string, env Env, configDir string) error {
 		return err
 	}
 	delete(c.Services, name)
+	// A scoped key must not open a service that is added later under the same name.
+	var narrowed []string
+	for key, k := range c.Keys {
+		if i := slices.Index(k.Services, name); i >= 0 {
+			k.Services = slices.Delete(k.Services, i, i+1)
+			c.Keys[key] = k
+			narrowed = append(narrowed, key)
+		}
+	}
 	if err := config.Save(dir, c); err != nil {
 		return err
+	}
+	if len(narrowed) > 0 {
+		slices.Sort(narrowed)
+		fmt.Fprintf(env.Stdout, "taken out of the keys: %s\n", strings.Join(narrowed, ", "))
 	}
 	// A service added later under the same name must not inherit this one's detected kind.
 	if _, ok := st.Kinds[name]; ok {

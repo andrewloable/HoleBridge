@@ -92,6 +92,8 @@ const NONE = struct([])
 const APP_KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f'
 const OTHER_APP_KEY = 'ff'.repeat(32)
 const ZERO_APP_KEY = '00'.repeat(32)
+// The first public key of vectors/identity.json.
+const IDENTITY = '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'
 const LINK = 'https://holebridge.app/h#1.' + '11'.repeat(32) + '.' + '22'.repeat(16) + '.9000.192.0.2.10,192.0.2.11'
 
 // Requests: Dart to engine, each answered by a reply with the same id. Numbers 1 to 99.
@@ -106,7 +108,9 @@ const REQUESTS = [
       ['appKey', fixed32],
       ['lan', LAN],
       ['ports', c.array(PORT)],
-      ['bind', c.string]
+      ['bind', c.string],
+      ['identity', c.string],
+      ['pin', c.string]
     ]),
     examples: [
       {
@@ -118,7 +122,9 @@ const REQUESTS = [
           { service: 'web', port: 8080 },
           { service: 'ssh', port: 22 }
         ],
-        bind: '127.0.0.1'
+        bind: '127.0.0.1',
+        identity: IDENTITY,
+        pin: '48151623'
       },
       {
         host: 'office',
@@ -126,7 +132,9 @@ const REQUESTS = [
         appKey: OTHER_APP_KEY,
         lan: { addresses: [], port: 0, discoveryPort: 0 },
         ports: [],
-        bind: '0.0.0.0'
+        bind: '0.0.0.0',
+        identity: '',
+        pin: ''
       }
     ]
   },
@@ -359,6 +367,32 @@ const EVENTS = [
     examples: [
       { host: 'living-room', addresses: ['192.0.2.10', '192.0.2.11'], port: 9000, discoveryPort: 27420 },
       { host: 'office', addresses: [], port: 0, discoveryPort: 0 }
+    ]
+  },
+  {
+    type: 110,
+    name: 'identity',
+    enc: struct([
+      ['host', c.string],
+      ['identity', c.string],
+      ['trusted', c.bool]
+    ]),
+    examples: [
+      { host: 'living-room', identity: IDENTITY, trusted: true },
+      { host: 'office', identity: '', trusted: false }
+    ]
+  },
+  {
+    type: 111,
+    name: 'pin',
+    enc: struct([
+      ['host', c.string],
+      ['wrong', c.bool],
+      ['wait', c.uint]
+    ]),
+    examples: [
+      { host: 'living-room', wrong: false, wait: 0 },
+      { host: 'office', wrong: true, wait: 60 }
     ]
   }
 ]

@@ -5,7 +5,7 @@
 # line or in the environment.
 #
 # The host prints its banner on stdout. The key block of the banner is printed only when stdout is a terminal, so
-# under this unit the journal gets the banner's Hosting, LAN, Internet and Relay lines and never the key. Use
+# under this unit the journal gets the banner's Hosting, LAN and Internet lines and never the key. Use
 # "holebridge key" and "holebridge app-key" (docs/install.md) to read the keys. The host's log lines go to the journal.
 
 [Unit]

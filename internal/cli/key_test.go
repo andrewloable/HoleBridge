@@ -150,6 +150,13 @@ func TestKeyOnEmptyConfigCreatesKeyAndPrintsIt(t *testing.T) {
 	if got, want := keyLinkIn(stdout), links.KeyLink(links.DefaultBase, k, appKey); got != want {
 		t.Errorf("link is not the one links.KeyLink builds from the saved keys")
 	}
+	identity, err := config.LoadIdentity(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Server identity: " + fingerprintOf(identity) + " "; !strings.Contains(stdout, want) {
+		t.Errorf("stdout does not print %q", want)
+	}
 }
 
 // Case 2: key twice prints the same key, and the second call leaves the stored key alone.
@@ -400,5 +407,33 @@ func TestAppKeySetSavesValidKey(t *testing.T) {
 	}
 	if !strings.Contains(out, want) {
 		t.Errorf("app-key does not print the key set with --set")
+	}
+}
+
+// docs/designs/strong-keys.md: --strong makes an 18-symbol key, and a later rotate keeps the length.
+func TestKeyRotateStrong(t *testing.T) {
+	dir := t.TempDir()
+	writeHostJSON(t, dir, keyHostJSON)
+	for _, c := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"key", "--rotate"}, keys.Len},
+		{[]string{"key", "--rotate", "--strong"}, keys.StrongLen},
+		{[]string{"key", "--rotate"}, keys.StrongLen},
+	} {
+		code, stdout, stderr := run(append([]string{"--config", dir}, c.args...)...)
+		k := mustHostKey(t, dir)
+		if code != 0 || len(k) != c.want {
+			t.Errorf("%v: exit %d, a key of %d symbols; want 0 and %d", c.args, code, len(k), c.want)
+		}
+		assertNoSecret(t, "key --rotate", stdout+stderr, k, keys.Format(k))
+	}
+	k := mustHostKey(t, dir)
+	if code, stdout, _ := run("--config", dir, "key"); code != 0 || !strings.Contains(stdout, "Key: "+keys.Format(k)+"\n") {
+		t.Errorf("key does not print the strong key in six groups (exit %d)", code)
+	}
+	if code, _, _ := run("--config", dir, "key", "--strong"); code != 2 {
+		t.Errorf("key --strong without --rotate: exit %d, want 2", code)
 	}
 }

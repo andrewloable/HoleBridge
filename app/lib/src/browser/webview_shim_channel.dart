@@ -9,8 +9,8 @@ const String webViewShimChannelName = 'holebridge/webview';
 
 const _channel = MethodChannel(webViewShimChannelName);
 
-/// [WebViewShim] over [webViewShimChannelName]. The probes and deleteProfile fail closed to false; setProfile and
-/// tap let a platform error through, so the adapter can fail the load. Never logs.
+/// [WebViewShim] over [webViewShimChannelName]. The probes and deleteProfile fail closed to false; setProfile,
+/// tap and wheel let a platform error through, so the adapter can fail the load. Never logs.
 class MethodChannelWebViewShim implements WebViewShim {
   const MethodChannelWebViewShim();
 
@@ -30,6 +30,10 @@ class MethodChannelWebViewShim implements WebViewShim {
   @override
   Future<void> tap(int webViewId, double x, double y) =>
       _channel.invokeMethod<void>('tap', {'id': webViewId, 'x': x, 'y': y});
+
+  @override
+  Future<void> wheel(int webViewId, double x, double y, double dy) =>
+      _channel.invokeMethod<void>('wheel', {'id': webViewId, 'x': x, 'y': y, 'dy': dy});
 
   /// The channel's bool answer; null or any error is false.
   Future<bool> _bool(String method, [Object? arguments]) async {

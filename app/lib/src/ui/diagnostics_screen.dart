@@ -106,7 +106,7 @@ class DiagnosticsScreen extends StatelessWidget {
   List<(String, String)> _facts(bool? relaySet) => [
     ('Route', route.isEmpty ? 'none' : route),
     ('NAT type', _natType()),
-    ('Relay key set', relaySet == null ? 'unknown' : (relaySet ? 'yes' : 'no')),
+    if (relaySet ?? false) ('Relay key set', 'yes'),
     ('Last error code', controller.lastErrorCode ?? 'none'),
     ('App version', appVersion),
     ('Engine version', engineVersion),
@@ -128,7 +128,7 @@ class DiagnosticsScreen extends StatelessWidget {
   ].join('\n');
 
   /// Reads what redaction removes from the store: the host keys (plain and dashed), the application keys
-  /// (hex and base64), the relay key (plain and dashed), and the service names and addresses of each host.
+  /// (hex and base64), the relay key (plain and dashed), and the PIN, service names and addresses of each host.
   /// The NAT public address is added from [nat].
   Future<_Stored> _loadStored() async {
     final secrets = <String>{};
@@ -136,6 +136,7 @@ class DiagnosticsScreen extends StatelessWidget {
       secrets
         ..add(host.key)
         ..add(formatKey(host.key))
+        ..add(await store.keyPin(host.id))
         ..addAll(await store.servicesCache(host.id))
         ..addAll(await store.lanAddresses(host.id))
         ..addAll(await store.vpnAddresses(host.id));

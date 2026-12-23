@@ -16,14 +16,29 @@ func (st *Stream) SetFirewall(fn func(from *net.UDPAddr) bool) {
 	st.firewall = fn
 }
 
+// WatchStrays sets fn as the hook for the packets that reach the connected stream st from an address other than its peer's:
+// the peer has moved to another path, as after a hole punch that lands once a relay carries the stream. The packet is
+// taken as any other; fn may move st with ChangeRemote. A nil fn ends the watch.
+func (st *Stream) WatchStrays(fn func(from *net.UDPAddr)) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.strays = fn
+}
+
 // admit reports whether run hands pk to handle. A connected stream, a torn-down one and one without a hook admit every
-// packet. An unconnected stream asks its hook, which may connect the stream, so the hook runs without st.mu held. A
+// packet, and a connected stream first tells its strays hook of a packet that is not from its peer. An unconnected stream asks its hook, which may connect the stream, so the hook runs without st.mu held. A
 // packet from an address that is not a UDP address is refused.
 func (st *Stream) admit(pk Packet) bool {
 	st.mu.Lock()
 	fn := st.firewall
 	open := fn == nil || st.peer != nil || st.err != nil
+	strays, peer := st.strays, st.peer
 	st.mu.Unlock()
+	if strays != nil && peer != nil {
+		if from, ok := pk.Addr.(*net.UDPAddr); ok && !sameAddr(from, peer) {
+			strays(from)
+		}
+	}
 	if open {
 		return true
 	}

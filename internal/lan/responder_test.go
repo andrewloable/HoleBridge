@@ -51,7 +51,7 @@ func startResponder(t *testing.T, lanKey [32]byte, now func() time.Time) (client
 		t.Fatalf("listen: %v", err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	r := NewResponder(lanKey, lanTCPPort, conn, now)
+	r := NewResponder(oneProbe(lanKey), lanTCPPort, conn, now)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
@@ -182,7 +182,7 @@ func nonceOf(i int) [16]byte {
 // was first seen, so an earlier expiry would let a replay through.
 func TestReplayCacheExpiresAfter48h(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1767225600, 0)}
-	r := NewResponder([32]byte{}, lanTCPPort, nil, clock.Now)
+	r := NewResponder(oneProbe([32]byte{}), lanTCPPort, nil, clock.Now)
 	r.mono = clock.Now
 	n := nonceOf(1)
 	if !r.remember(n) {
@@ -205,7 +205,7 @@ func TestReplayCacheExpiresAfter48h(t *testing.T) {
 // Case 11: the replay cache holds at most 100000 nonces, and the oldest one goes first.
 func TestReplayCacheCapEvictsOldest(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1767225600, 0)}
-	r := NewResponder([32]byte{}, lanTCPPort, nil, clock.Now)
+	r := NewResponder(oneProbe([32]byte{}), lanTCPPort, nil, clock.Now)
 	r.mono = clock.Now
 	for i := 0; i < maxSeen; i++ {
 		if !r.remember(nonceOf(i)) {
@@ -227,4 +227,9 @@ func TestReplayCacheCapEvictsOldest(t *testing.T) {
 	if !r.remember(nonceOf(0)) {
 		t.Fatal("the oldest nonce is still in the replay cache after the cap evicted it")
 	}
+}
+
+// oneProbe is the keys function of a responder with one probe key.
+func oneProbe(lanKey [32]byte) func() []Key {
+	return func() []Key { return []Key{{Probe: lanKey}} }
 }

@@ -422,6 +422,14 @@ void main() {
       expect(backend.entries.keys.where((key) => key.contains('no-such-host')), isEmpty);
     });
 
+    test('unusedHostName counts names with one VPN name as the same name', () {
+      Host named(String name) => Host(id: name, name: name, key: keyA, appKeyIndex: 0);
+      expect(unusedHostName([]), 'Host');
+      expect(unusedHostName([named('Host'), named('host-2')]), 'Host 3');
+      expect(unusedHostName([named('Living Room')], 'living-room'), 'living-room 2');
+      expect(unusedHostName([named('Host')], '\u4e3b\u673a'), 'Host 2', reason: 'no VPN name can be made of it');
+    });
+
     test('nothing reaches SharedPreferences: a write goes to the secure backend, and no lib file imports it', () async {
       final backend = MemoryBackend();
       await HostStore(backend).addHost(name: 'Home', key: keyA, appKey: appKeyA);

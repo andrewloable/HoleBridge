@@ -19,6 +19,10 @@ apply_standard_settings(${BINARY_NAME})
 # Add preprocessor definitions for the application ID.
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
+# First, so that the system's C++ unwinder is found before the one libflutter_linux_gtk.so exports. With Flutter's, an
+# exception that a plugin throws and catches ends the app, as flutter_secure_storage's does without a password store.
+target_link_libraries(${BINARY_NAME} PRIVATE -Wl,--push-state,--no-as-needed gcc_s -Wl,--pop-state)
+
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)

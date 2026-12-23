@@ -98,7 +98,7 @@ function hostServices(echo, udpEcho) {
 
 // connectBody is the connect request for the test host. The app knows no LAN address for it, so the route is direct.
 function connectBody(ports = []) {
-  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1' }
+  return { host: 'home', key: TEST_KEY, appKey, lan: { addresses: [], port: 0, discoveryPort: 0 }, ports, bind: '127.0.0.1', identity: '', pin: '' }
 }
 
 // portOf is the local port the connect reply bound for a service.

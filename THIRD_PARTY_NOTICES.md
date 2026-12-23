@@ -35,13 +35,14 @@ the generator-only packages are listed in the section after this one.
 | @hyperswarm/secret-stream | 6.9.2 | Apache-2.0 |
 | adaptive-timeout | 1.0.1 | Apache-2.0 |
 | b4a | 1.9.0 | Apache-2.0 |
-| bare-addon-resolve | 1.10.1 | Apache-2.0 |
+| bare-addon-resolve | 1.12.0 | Apache-2.0 |
 | bare-ansi-escapes | 2.2.3 | Apache-2.0 |
 | bare-assert | 1.3.0 | Apache-2.0 |
 | bare-buffer | 3.7.1 | Apache-2.0 |
 | bare-dns | 2.2.1 | Apache-2.0 |
 | bare-events | 2.9.2 | Apache-2.0 |
 | bare-fs | 4.8.3 | Apache-2.0 |
+| bare-host-parser | 1.0.0 | Apache-2.0 |
 | bare-inspect | 3.1.10 | Apache-2.0 |
 | bare-module-resolve | 1.12.5 | Apache-2.0 |
 | bare-path | 3.1.2 | Apache-2.0 |
@@ -255,6 +256,47 @@ into the app's licenses.
 | androidx.webkit:webkit | 1.15.0 | Apache-2.0 | Copyright The Android Open Source Project |
 | androidx.annotation:annotation | 1.10.0 | Apache-2.0 | Copyright The Android Open Source Project |
 
+Scan QR on Android (decisions D43) adds CameraX and ZXing, and what they bring. The Apache-2.0 text is the same
+file. libyuv is compiled into camera-core's libimage_processing_util_jni.so; its text, checker-qual's
+and ZXing's NOTICE are in app/licenses/android-libraries/, which the same script copies.
+
+| Library | Version | License | Copyright |
+|---|---|---|---|
+| androidx.appcompat:appcompat | 1.1.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.appcompat:appcompat-resources | 1.1.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera.featurecombinationquery:featurecombinationquery | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera.viewfinder:viewfinder-core | 1.5.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera:camera-camera2 | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera:camera-camera2-pipe | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera:camera-core | 1.6.1 | Apache-2.0, and BSD-3-Clause for libyuv | Copyright The Android Open Source Project; Copyright 2011 The LibYuv Project Authors |
+| androidx.camera:camera-lifecycle | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera:camera-video | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.camera:camera-view | 1.6.1 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.concurrent:concurrent-futures-ktx | 1.1.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.core:core-backported-fixes | 1.0.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.cursoradapter:cursoradapter | 1.0.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.drawerlayout:drawerlayout | 1.0.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.exifinterface:exifinterface | 1.4.2 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.media3:media3-common | 1.9.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.media3:media3-container | 1.9.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.media3:media3-muxer | 1.9.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.tracing:tracing | 1.3.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.tracing:tracing-ktx | 1.3.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.vectordrawable:vectordrawable | 1.1.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| androidx.vectordrawable:vectordrawable-animated | 1.1.0 | Apache-2.0 | Copyright The Android Open Source Project |
+| com.google.auto.value:auto-value-annotations | 1.6.3 | Apache-2.0 | Copyright Google LLC |
+| com.google.dagger:dagger | 2.59 | Apache-2.0 | Copyright The Dagger Authors |
+| com.google.guava:failureaccess | 1.0.2 | Apache-2.0 | Copyright The Guava Authors |
+| com.google.guava:guava | 33.3.1-android | Apache-2.0 | Copyright The Guava Authors |
+| com.google.j2objc:j2objc-annotations | 3.0.0 | Apache-2.0 | Copyright Google LLC |
+| com.google.zxing:core | 3.5.4 | Apache-2.0 | Copyright ZXing authors |
+| jakarta.inject:jakarta.inject-api | 2.0.1 | Apache-2.0 | Copyright The Eclipse Foundation and contributors |
+| javax.inject:javax.inject | 1 | Apache-2.0 | Copyright The JSR-330 Expert Group |
+| org.checkerframework:checker-qual | 3.43.0 | MIT | Copyright 2004-present by the Checker Framework developers |
+| org.jetbrains.kotlinx:atomicfu | 0.28.0 | Apache-2.0 | Copyright JetBrains s.r.o. and contributors |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.9.0 | Apache-2.0 | Copyright JetBrains s.r.o. and contributors |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core | 1.9.0 | Apache-2.0 | Copyright JetBrains s.r.o. and contributors |
+
 ## Ported code
 
 Code ported from upstream libraries into this repo (decisions D31 and D34). Each port adds a row with
@@ -311,7 +353,8 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | app_links_web | 1.0.5 | Apache-2.0 |
 | args | 2.7.0 | BSD-3-Clause |
 | characters | 1.4.1 | BSD-3-Clause |
-| code_assets | 1.2.1 | BSD-3-Clause |
+| cnativeapi | 0.6.3 | MIT |
+| code_assets | 2.2.0 | BSD-3-Clause |
 | collection | 1.19.1 | BSD-3-Clause |
 | crypto | 3.0.7 | BSD-3-Clause |
 | cupertino_ui | 1.1.8 | BSD-3-Clause |
@@ -324,18 +367,23 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | flutter_secure_storage_platform_interface | 2.1.1 | BSD-3-Clause |
 | flutter_secure_storage_web | 2.1.1 | BSD-3-Clause |
 | flutter_secure_storage_windows | 4.2.2 | BSD-3-Clause |
-| hooks | 2.0.2 | BSD-3-Clause |
+| glob | 2.2.0 | BSD-3-Clause |
+| hooks | 2.2.0 | BSD-3-Clause |
 | intl | 0.20.3 | BSD-3-Clause |
 | jni | 1.1.0 | BSD-3-Clause |
 | jni_flutter | 1.0.4+1 | BSD-3-Clause |
 | jni_util | 1.0.0 | BSD-3-Clause |
+| launch_at_startup | 0.6.0 | MIT |
 | listen | 1.0.1 | BSD-3-Clause |
 | logging | 1.3.0 | BSD-3-Clause |
 | material_color_utilities | 0.13.0 | Apache-2.0 |
 | material_ui | 1.14.0 | BSD-3-Clause |
 | menu_base | 0.1.1 | MIT |
 | meta | 1.19.0 | BSD-3-Clause |
-| objective_c | 9.5.0 | BSD-3-Clause |
+| native_toolchain_c | 0.19.6 | BSD-3-Clause |
+| nativeapi | 0.6.3 | MIT |
+| nativeapi_flutter | 0.6.3 | MIT |
+| objective_c | 9.6.4 | BSD-3-Clause |
 | package_config | 3.0.0 | BSD-3-Clause |
 | path | 1.9.1 | BSD-3-Clause |
 | path_provider | 2.1.6 | BSD-3-Clause |
@@ -349,7 +397,7 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | pub_semver | 2.2.1 | BSD-3-Clause |
 | qr | 3.0.2 | BSD-3-Clause |
 | qr_flutter | 4.1.0 | BSD-3-Clause |
-| record_use | 0.6.0 | BSD-3-Clause |
+| record_use | 1.1.1 | BSD-3-Clause |
 | shortid | 0.1.2 | BSD-3-Clause |
 | source_span | 1.10.2 | BSD-3-Clause |
 | string_scanner | 1.4.1 | BSD-3-Clause |
@@ -371,6 +419,7 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | webview_flutter_platform_interface | 2.15.1 | BSD-3-Clause |
 | webview_flutter_wkwebview | 3.27.2 | BSD-3-Clause |
 | win32 | 6.4.0 | BSD-3-Clause |
+| window_manager | 0.7.2 | MIT |
 | xdg_directories | 1.1.0 | BSD-3-Clause |
 | yaml | 3.1.4 | MIT |
 

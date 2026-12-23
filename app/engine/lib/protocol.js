@@ -1,13 +1,14 @@
-// Protocol v1 codec for the app engine: the handshake, the eleven channel messages and the unordered
+// Protocol v1 codec for the app engine: the handshake, the thirteen channel messages and the unordered
 // datagram, as compact-encoding encodings. The frames are frozen by spec/vectors/frames.json and
 // docs/architecture.md, "Wire protocol v1".
 
 const c = require('compact-encoding')
 
-// Service kinds, handshake flag bits and reject codes, from docs/architecture.md. A flag bit adds no bytes to any
-// field: relayed (bit 6, value 64) is the host's word that the session came through the relay (decisions D39).
+// Service kinds, handshake flag bits and reject codes, from docs/architecture.md. relayed (bit 6, value 64) is the
+// host's word that the session came through the relay (decisions D39). pin (bit 3) is the host's word that the key wants
+// a PIN. identity (bit 4) puts the host's identity proof at the end of its handshake.
 const KIND = { unknown: 0, https: 1, http: 2, tcp: 3, udp: 4 }
-const FLAG = { resume: 1, lan: 2, datagrams: 4, discoveryPort: 32, relayed: 64 }
+const FLAG = { resume: 1, lan: 2, datagrams: 4, pin: 8, identity: 16, discoveryPort: 32, relayed: 64 }
 const REJECT = { unknownService: 1, limitReached: 2, targetRefused: 3, targetTimedOut: 4 }
 
 // A struct encodes its fields in order. decode returns a plain object.
@@ -97,19 +98,29 @@ const handshakeFields = struct([
   ['services', c.array(service)]
 ])
 
-// The lan block follows the fields only when the lan flag is set.
+// The host's identity proof: its Ed25519 public key and its signature over the session (lib/identity.js).
+const identity = struct([
+  ['key', c.fixed32],
+  ['proof', c.fixed64]
+])
+
+// The lan block follows the fields only when the lan flag is set. The identity comes last, from the host only: the app
+// sets the flag and its handshake ends there.
 const handshake = exact({
   preencode(state, m) {
     handshakeFields.preencode(state, m)
     if (m.flags & FLAG.lan) lanFor(m.flags).preencode(state, m.lan)
+    if (m.flags & FLAG.identity && m.identity) identity.preencode(state, m.identity)
   },
   encode(state, m) {
     handshakeFields.encode(state, m)
     if (m.flags & FLAG.lan) lanFor(m.flags).encode(state, m.lan)
+    if (m.flags & FLAG.identity && m.identity) identity.encode(state, m.identity)
   },
   decode(state) {
     const m = handshakeFields.decode(state)
     if (m.flags & FLAG.lan) m.lan = lanFor(m.flags).decode(state)
+    if (m.flags & FLAG.identity && state.start < state.end) m.identity = identity.decode(state)
     return m
   }
 })
@@ -119,7 +130,7 @@ const datagram = struct([
   ['payload', c.buffer]
 ])
 
-// The eleven channel messages, by index. Indexes are append-only: never renumber, never reuse.
+// The thirteen channel messages, by index. Indexes are append-only: never renumber, never reuse.
 const messages = [
   struct([['stream', c.uint], ['service', c.string], ['window', c.uint]]), // 0 open
   struct([['stream', c.uint], ['window', c.uint], ['token', c.fixed16]]), // 1 opened
@@ -133,7 +144,9 @@ const messages = [
   struct([['stream', c.uint], ['received', c.uint], ['limit', c.uint]]), // 7 reattached
   struct([['services', c.array(service)]]), // 8 services
   struct([['flow', c.uint], ['service', c.string], ['payload', c.buffer]]), // 9 flow
-  datagram // 10 datagram
+  datagram, // 10 datagram
+  struct([['pin', c.string]]), // 11 pin: a secret, never logged
+  struct([['wait', c.uint]]) // 12 pinRefused
 ].map(exact)
 
 const unordered = exact(datagram)

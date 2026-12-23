@@ -186,7 +186,7 @@ async function start({ session = fakeSession(), services = [DNS], remembered = {
   const clock = fakeClock()
   const sockets = fakeSockets()
   const log = fakeLog()
-  const udp = new UdpServices({ session, clock: clock.timers, log, createSocket: sockets.createSocket })
+  const udp = new UdpServices({ session, clock: clock.timers, now: clock.now, log, createSocket: sockets.createSocket })
   const ports = await udp.set(services, remembered)
   const socket = sockets.open(ports[services[0].name])
   return { udp, session, clock, sockets, log, ports, socket }
@@ -280,22 +280,48 @@ test('on a session without unordered datagrams, datagrams use message 10; when t
 test('a flow idle for 60 s closes (fake clock)', catchThrows(async (t) => {
   const session = fakeSession()
   const { socket, clock } = await start({ session })
-  const flowMessages = () => session.sent.filter((m) => m.kind === 'flow').length
+  const flows = () => new Set(session.sent.map((m) => m.flow)).size
   socket.emit('message', b4a.from('q1'), source(50000))
   await clock.advance(0)
-  t.is(flowMessages(), 1, 'the first datagram opens a flow')
+  t.is(flows(), 1, 'the first datagram opens a flow')
   await clock.advance(59_000)
   socket.emit('message', b4a.from('q2'), source(50000))
   await clock.advance(0)
   await clock.advance(59_000)
   socket.emit('message', b4a.from('q3'), source(50000))
   await clock.advance(0)
-  t.is(flowMessages(), 1, 'a flow stays open until 60 s after its last datagram, and each datagram restarts that time')
+  t.is(flows(), 1, 'a flow stays open until 60 s after its last datagram, and each datagram restarts that time')
   await clock.advance(60_000)
   socket.emit('message', b4a.from('q4'), source(50000))
   await clock.advance(0)
-  t.is(flowMessages(), 2, 'after 60 s with no datagram the flow is closed, so the next datagram opens a new flow')
+  t.is(flows(), 2, 'after 60 s with no datagram the flow is closed, so the next datagram opens a new flow')
   t.is(b4a.toString(session.sent[session.sent.length - 1].payload), 'q4', 'and that flow carries q4')
+}))
+
+test('a flow the host may have forgotten is announced again: after 5 s with no flow message and no reply', catchThrows(async (t) => {
+  const { session, clock, socket } = await start()
+  const send = () => socket.emit('message', b4a.from('x'), source(50020))
+  const kinds = () => session.sent.map((m) => m.kind)
+  send()
+  await clock.advance(4999)
+  send()
+  t.alike(kinds(), ['flow', 'unordered'])
+  await clock.advance(1)
+  send()
+  t.alike(kinds(), ['flow', 'unordered', 'flow'], 'nothing came back for 5 s')
+  t.is(session.sent[2].flow, session.sent[0].flow, 'under the same id')
+  t.is(session.sent[2].service, 'dns')
+
+  // Replies prove that the host has the flow, however long it runs.
+  for (let i = 0; i < 5; i++) {
+    await clock.advance(3000)
+    session.emit('datagram', { flow: session.sent[0].flow, payload: b4a.from('y') })
+    send()
+  }
+  t.alike(kinds().slice(3), Array(5).fill('unordered'))
+  await clock.advance(45000)
+  send()
+  t.is(kinds().at(-1), 'flow', 'the first datagram after a quiet spell opens the flow again if it has to')
 }))
 
 test('after a session replacement the next datagram opens a new flow', catchThrows(async (t) => {

@@ -26,9 +26,9 @@ import 'webview_shim_channel.dart';
 /// - Events: navigation requests go to [WebViewHandlers.onNavigation] (main frame only), SSL errors through an
 ///   [SslErrorGate] for the host of the first load to [WebViewHandlers.onCertificate], and TLS handshake failures
 ///   to [WebViewHandlers.onTlsFailure], never for a host the gate has seen a certificate problem about.
-/// - Cursor: [scroll] and [tap] take logical pixels. Android's scrollBy and the shim's tap take physical
-///   pixels, so Android multiplies by [devicePixelRatio] (0 or NaN counts as 1.0) and carries the fractional
-///   part of a scroll to the next call; iOS and macOS scroll in points and have no tap. Neither ever throws or
+/// - Cursor: [scroll] and [tap] take logical pixels. On Android the shim does both in physical pixels, so they are
+///   multiplied by [devicePixelRatio] (0 or NaN counts as 1.0); iOS and macOS scroll in points, carry the fractional
+///   part of a scroll to the next call, and have no tap. Neither ever throws or
 ///   completes with an error: the cursor overlay calls them unawaited.
 /// - Never logs urls, hosts, profile names, certificate bytes or pointer positions.
 class PluginWebView implements BrowserWebView, CursorController {
@@ -66,7 +66,7 @@ class PluginWebView implements BrowserWebView, CursorController {
   /// The host of the first load: the only host whose certificate problems reach the screen.
   String? _ownHost;
 
-  /// The part of a scroll smaller than a whole pixel, carried to the next call.
+  /// The part of a scroll smaller than a whole point, carried to the next call (not on Android).
   double _carry = 0;
 
   @override
@@ -121,12 +121,18 @@ class PluginWebView implements BrowserWebView, CursorController {
     } catch (_) {}
   }
 
-  /// Scrolls by [dy] logical pixels, in whole physical pixels on Android with the fraction carried. Never throws.
+  /// Scrolls by [dy] logical pixels: on Android what is at [position], with a mouse wheel event through the shim,
+  /// because scrollBy there runs past the ends of the page and moves no inner panel; elsewhere the page, in whole
+  /// points with the fraction carried. Never throws.
   @override
-  Future<void> scroll(double dy) async {
+  Future<void> scroll(double dy, Offset position) async {
     if (_disposed) return;
     try {
-      final total = dy * (_platform == TargetPlatform.android ? _ratio() : 1.0) + _carry;
+      if (_platform == TargetPlatform.android) {
+        final ratio = _ratio();
+        return await _shim.wheel(_webViewId(), position.dx * ratio, position.dy * ratio, dy * ratio);
+      }
+      final total = dy + _carry;
       final whole = total.truncate();
       _carry = total - whole;
       if (whole != 0) await _controller.scrollBy(0, whole);

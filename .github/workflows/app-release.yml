@@ -1,0 +1,258 @@
+# App release: when a person publishes a release on GitHub for a v<version> tag, this workflow builds the apps and uploads
+# them to that release: for Android one APK per processor type and the bundle (AAB) for Google Play, for macOS a dmg, for
+# Windows an msi and for Linux a deb. Each desktop installer is installed and started on the machine that made it first.
+#
+# Both halves are off until a repository variable is "true":
+#   ANDROID_RELEASE  needs these secrets in the "android-release" environment (app/android/key.properties.example makes
+#                    the key): ANDROID_KEYSTORE_BASE64 (the keystore file, base64), ANDROID_KEYSTORE_PASSWORD,
+#                    ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+#   DESKTOP_RELEASE  needs these secrets in the "macos-release" environment: MACOS_CERTIFICATE_BASE64 (the "Developer ID
+#                    Application" certificate with its key, .p12, base64), MACOS_CERTIFICATE_PASSWORD, and an App Store
+#                    Connect API key for notarization: NOTARY_KEY_BASE64 (the .p8 file, base64), NOTARY_KEY_ID,
+#                    NOTARY_ISSUER. Without them the dmg is not notarized, and the job fails on a release.
+# Started by hand ("Run workflow"), it builds and tries the desktop installers and uploads nothing to a release. The dmg
+# is then signed ad hoc, so it needs no secrets.
+#
+# The version in app/pubspec.yaml must be the tag's, and the number after its "+" must grow with each release: Android
+# and Google Play refuse an update whose number did not.
+name: App release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check that the tag is the app's version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      flutter: ${{ steps.version.outputs.flutter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tag name is read through the environment, never spliced into the script. It is empty when started by hand.
+      - id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(sed -n 's/^version: *\([^+ ]*\)+[0-9][0-9]*$/\1/p' app/pubspec.yaml)"
+          if [ -z "$version" ] || { [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; }; then
+            echo "app release: tag '$TAG' does not match version '$version' of app/pubspec.yaml" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "flutter=$(tr -d '[:space:]' < app/.flutter-version)"
+          } >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Build the signed Android app
+    needs: version
+    if: github.event_name == 'release' && vars.ANDROID_RELEASE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: android-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ needs.version.outputs.flutter }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+      - name: Build the engine bundle into the app assets
+        working-directory: app
+        run: sh tool/copy_engine_bundle.sh
+      - name: Resolve packages from the lockfile
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+      - name: Write the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > app/android/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > app/android/key.properties
+      - name: Build
+        working-directory: app
+        run: |
+          flutter build apk --release --split-per-abi
+          flutter build appbundle --release
+      - name: Remove the signing key
+        if: always()
+        run: rm -f app/android/release.jks app/android/key.properties
+      - name: Check the signer and name the files
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: scripts/collect-android-release.sh "$VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: dist/
+          if-no-files-found: error
+
+  desktop:
+    name: Build and try the desktop app (${{ matrix.system }})
+    needs: version
+    if: github.event_name == 'workflow_dispatch' || vars.DESKTOP_RELEASE == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macos, os: macos-latest }
+          - { system: windows, os: windows-latest }
+          # The oldest Ubuntu that GitHub has: the app then runs on newer systems too, and not the other way round.
+          - { system: linux, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    environment: ${{ matrix.system == 'macos' && github.event_name == 'release' && 'macos-release' || '' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ needs.version.outputs.flutter }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+      - name: Install the Linux build tools
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
+            libayatana-appindicator3-dev libx11-dev libxi-dev xvfb dbus-x11
+      - name: Build the engine bundle into the app assets
+        working-directory: app
+        run: sh tool/copy_engine_bundle.sh
+      - name: Build
+        working-directory: app
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build "$SYSTEM" --release
+
+      - name: Package for macOS
+        if: matrix.system == 'macos'
+        env:
+          RELEASE: ${{ github.event_name == 'release' }}
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.NOTARY_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            [ -n "$CERTIFICATE" ] && [ -n "$NOTARY_KEY_BASE64" ] || {
+              echo "app release: the macos-release environment has no signing secrets" >&2
+              exit 1
+            }
+            umask 077
+            keychain="$RUNNER_TEMP/signing.keychain-db"
+            password="$(openssl rand -hex 24)"
+            printf '%s' "$CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+            printf '%s' "$NOTARY_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/notary.p8"
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings -t 3600 "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+            security list-keychains -d user -s "$keychain" login.keychain-db
+            export SIGN_IDENTITY="Developer ID Application" NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          fi
+          packaging/desktop/macos.sh "$VERSION" dist
+      - name: Remove the signing keys
+        if: always() && matrix.system == 'macos'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary.p8"
+      - name: Install and start it on macOS
+        if: matrix.system == 'macos'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/HoleBridge.app" /Applications/
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          open /Applications/HoleBridge.app
+          sleep 10
+          pgrep -f /Applications/HoleBridge.app/Contents/MacOS/holebridge
+
+      - name: Package for Linux
+        if: matrix.system == 'linux'
+        run: packaging/desktop/linux.sh "$VERSION" dist
+      - name: Install and start it on Linux
+        if: matrix.system == 'linux'
+        run: |
+          sudo apt-get install -yq ./dist/*.deb
+          code=0
+          xvfb-run -a dbus-run-session -- timeout 10 holebridge-app || code=$?
+          # timeout ends an app that still runs with 124.
+          [ "$code" = 124 ] || { echo "the app ended by itself with $code" >&2; exit 1; }
+
+      - name: Package for Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          packaging/desktop/windows.ps1 $env:VERSION dist
+      - name: Install and start it on Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem dist/*.msi).FullName
+          $install = Start-Process msiexec -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "msiexec failed with $($install.ExitCode)" }
+          $app = Start-Process "$env:ProgramFiles/HoleBridge App/holebridge.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "the app ended by itself with $($app.ExitCode)" }
+          Stop-Process $app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.system }}
+          path: dist/
+          if-no-files-found: error
+
+  upload:
+    name: Upload the apps to the release
+    needs: [android, desktop]
+    # Either half may be off, which skips it. A half that failed uploads nothing from either.
+    if: >-
+      !cancelled() && github.event_name == 'release'
+      && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # No checkout here, so the job that may write to the release runs nothing from the repository.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber

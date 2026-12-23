@@ -6,12 +6,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/app.dart';
 import 'package:holebridge/src/browser/browser_screen.dart';
 import 'package:holebridge/src/browser/profiles.dart';
 import 'package:holebridge/src/browser/webview_profile.dart';
+import 'package:holebridge/src/desktop/tray.dart';
 import 'package:holebridge/src/engine/ipc_codec.dart';
 import 'package:holebridge/src/engine/lifecycle.dart';
 import 'package:holebridge/src/store/host_store.dart';
@@ -81,6 +82,26 @@ Future<void> _pumpApp(WidgetTester tester, FakeEngineHost host, {required Platfo
   );
 }
 
+class _Window extends Fake implements DesktopWindow {
+  @override
+  Stream<void> get closeRequests => const Stream.empty();
+}
+
+class _NoLogin extends Fake implements LaunchAtStartup {}
+
+class _Tray implements TrayIcon {
+  final List<List<String>> menus = [];
+
+  @override
+  Stream<String> get selections => const Stream.empty();
+
+  @override
+  Future<void> show() async {}
+
+  @override
+  Future<void> setMenu(List<TrayMenuItem> items) async => menus.add([for (final item in items) item.label]);
+}
+
 void main() {
   testWidgets('starts the engine host once at app start', (tester) async {
     final host = FakeEngineHost();
@@ -132,6 +153,28 @@ void main() {
     expect(host.calls, [
       'start',
     ], reason: 'after teardown a paused event must not reach the engine');
+  });
+
+  testWidgets('a locked password store shows its own error, and Retry reads it again', (tester) async {
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    var locked = true;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (locked) throw PlatformException(code: 'KeyringLocked');
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final host = FakeEngineHost();
+    addTearDown(host.close);
+    final store = HostStore(SecureStorageBackend());
+    await tester.pumpWidget(HoleBridgeApp(host: host, store: store, platform: Platform.desktop));
+    await _settle(tester);
+    expect(find.text('HB-STORE-UNAVAILABLE'), findsOneWidget);
+    expect(find.text('HB-ENGINE-DOWN'), findsNothing);
+
+    locked = false;
+    await tester.tap(find.text('Retry'));
+    await _settle(tester);
+    expect(find.byType(AddHostScreen), findsOneWidget);
   });
 
   testWidgets('a failed start shows the engine-down error, and its retry starts the engine again', (
@@ -210,6 +253,145 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
+  testWidgets('on desktop the tray lists the hosts with their routes, and follows them', (tester) async {
+    final store = HostStore(_MemoryBackend());
+    await tester.runAsync(() => store.addHost(name: 'living-room', key: _keyA, appKey: _appKey));
+    final host = FakeEngineHost();
+    host.onRequest = (request) =>
+        host.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH')));
+    final tray = _Tray();
+    final shell = DesktopShell(window: _Window(), tray: tray, launchAtStartup: _NoLogin(), engine: host);
+    await tester.pumpWidget(HoleBridgeApp(host: host, store: store, platform: Platform.desktop, desktop: shell));
+    await _settle(tester);
+    expect(tray.menus.last, contains('living-room'));
+
+    host.deliver(encode(const RouteEvent(host: 'living-room', route: 'direct')));
+    await _settle(tester);
+    expect(tray.menus.last.join(), contains('direct'));
+
+    final sent = tray.menus.length;
+    host.deliver(encode(const RouteEvent(host: 'living-room', route: 'direct')));
+    await _settle(tester);
+    expect(tray.menus, hasLength(sent), reason: 'an unchanged list does not replace a menu that may be open');
+  });
+
+  group('the Hosts screen', () {
+    late HostStore store;
+    late FakeEngineHost host;
+
+    /// Lets a removal or a rename finish: the store was first written in runAsync, so its next write is queued there.
+    Future<void> settleStore(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+    }
+
+    /// The app on the screen of the first of [names], with Hosts opened from there.
+    Future<void> openHosts(WidgetTester tester, List<String> names) async {
+      store = HostStore(_MemoryBackend());
+      await tester.runAsync(() async {
+        for (final (i, name) in names.indexed) {
+          await store.addHost(name: name, key: [_keyA, 'HJKMNPQRS'][i], appKey: _appKey);
+        }
+      });
+      host = FakeEngineHost();
+      host.onRequest = (request) => host.deliver(
+        encode(
+          request is ConnectRequest
+              ? IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH')
+              : IpcReply(id: request.id, ok: true),
+        ),
+      );
+      await tester.pumpWidget(HoleBridgeApp(host: host, store: store, platform: Platform.desktop));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Hosts'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('lists the hosts, opens one, and leads to Add host', (tester) async {
+      await openHosts(tester, ['living-room', 'office']);
+      expect(find.widgetWithText(ListTile, 'living-room'), findsOneWidget);
+      expect(find.textContaining(_keyA), findsNothing);
+
+      await tester.tap(find.text('office'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'office'), findsOneWidget);
+      expect(host.requestsOf<ConnectRequest>().last.host, 'office');
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add host'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddHostScreen), findsOneWidget);
+    });
+
+    testWidgets('removes a host after a question, and opens what is left', (tester) async {
+      await openHosts(tester, ['living-room', 'office']);
+      await tester.tap(find.byTooltip('Remove living-room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await tester.runAsync(store.hosts), hasLength(2));
+      expect(host.requestsOf<CloseRequest>(), isEmpty);
+
+      await tester.tap(find.byTooltip('Remove living-room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await settleStore(tester);
+      expect(host.requestsOf<CloseRequest>().map((close) => close.host), ['living-room']);
+      expect(find.widgetWithText(AppBar, 'office'), findsOneWidget);
+      expect(find.byType(BackButton), findsNothing, reason: "the removed host's screen is gone");
+
+      await tester.tap(find.byTooltip('Hosts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Remove office'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await settleStore(tester);
+      expect(find.byType(AddHostScreen), findsOneWidget);
+      expect(await tester.runAsync(store.hosts), isEmpty);
+    });
+
+    testWidgets('renames a host, and refuses a name that is empty or in use', (tester) async {
+      await openHosts(tester, ['living-room', 'office']);
+      await tester.tap(find.byTooltip('Rename office'));
+      await tester.pumpAndSettle();
+      for (final (typed, error) in [
+        (' ', 'Use at least one letter from A to Z or a digit.'),
+        ('Living Room', 'Another host has this name.'),
+      ]) {
+        await tester.enterText(find.byType(TextField), typed);
+        await tester.tap(find.text('Save'));
+        await tester.pump();
+        expect(find.text(error), findsOneWidget);
+      }
+      expect(host.requestsOf<CloseRequest>(), isEmpty);
+
+      await tester.enterText(find.byType(TextField), ' Den ');
+      await tester.tap(find.text('Save'));
+      await settleStore(tester);
+      expect(find.widgetWithText(ListTile, 'Den'), findsOneWidget);
+      expect(host.requestsOf<CloseRequest>().single.host, 'office');
+      expect(host.requestsOf<ConnectRequest>().last.host, 'Den');
+    });
+
+    testWidgets('is usable with the arrows and select of a TV remote', (tester) async {
+      await openHosts(tester, ['living-room']);
+      String? focused() => primaryFocus?.context?.findAncestorWidgetOfExactType<Tooltip>()?.message;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(focused(), 'Rename living-room');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(focused(), 'Remove living-room');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddHostScreen), findsOneWidget);
+    });
+  });
+
   testWidgets('Settings links to Diagnostics, which opens the diagnostics screen', (tester) async {
     final host = FakeEngineHost();
     await _pumpApp(tester, host, platform: Platform.desktop);
@@ -280,45 +462,20 @@ void main() {
     },
   );
 
-  testWidgets(
-    'arrow-down from the relay key field moves focus to Save, through the app TvFocusScope',
-    (tester) async {
-      final host = FakeEngineHost();
-      await _pumpApp(tester, host, platform: Platform.desktop);
-      await _settle(tester);
-      await tester.tap(find.byTooltip('Settings'));
-      await _settle(tester);
-      expect(find.byType(SettingsScreen), findsOneWidget);
+  testWidgets('arrow-down leaves a text field, through the app TvFocusScope', (tester) async {
+    await _pumpApp(tester, FakeEngineHost(), platform: Platform.desktop);
+    await _settle(tester);
+    await tester.tap(find.byType(TextField).last);
+    await tester.pump();
+    final field = tester.widget<EditableText>(find.byType(EditableText).last).focusNode;
+    expect(field.hasPrimaryFocus, isTrue);
 
-      final relayField = find.byKey(const Key('relay-key-field'));
-      await tester.tap(relayField);
-      await tester.pump();
-      final fieldFocus = tester
-          .widget<EditableText>(
-            find.descendant(of: relayField, matching: find.byType(EditableText)),
-          )
-          .focusNode;
-      expect(
-        fieldFocus.hasPrimaryFocus,
-        isTrue,
-        reason: 'the relay key field has focus to start with',
-      );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-
-      expect(
-        fieldFocus.hasPrimaryFocus,
-        isFalse,
-        reason: 'arrow-down leaves the single-line text field',
-      );
-      expect(
-        Focus.of(tester.element(find.text('Save'))).hasPrimaryFocus,
-        isTrue,
-        reason: 'arrow-down from the relay key field reaches Save, the control below it',
-      );
-    },
-  );
+    expect(field.hasPrimaryFocus, isFalse);
+    expect(primaryFocus?.context?.findAncestorWidgetOfExactType<FilledButton>(), isNotNull);
+  });
 
   group('Open on a web service', () {
     const launcher = MethodChannel('plugins.flutter.io/url_launcher');
@@ -382,8 +539,14 @@ void main() {
 
       final store = await storeWithWebServices(tester);
       final host = FakeEngineHost();
-      host.onRequest = (request) =>
-          host.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH')));
+      host.onRequest = (request) {
+        if (request is VpnStartRequest) {
+          host.deliver(encode(const VpnEvent(port: 41000, addresses: [])));
+          host.deliver(encode(IpcReply(id: request.id, ok: true)));
+          return;
+        }
+        host.deliver(encode(IpcReply(id: request.id, ok: false, code: 'HB-VERSION-MISMATCH')));
+      };
       await tester.pumpWidget(
         HoleBridgeApp(
           host: host,
@@ -600,6 +763,48 @@ void main() {
         variant: TargetPlatformVariant.only(TargetPlatform.windows),
       );
 
+      // Android keeps the app itself out of its own VPN, so the app's WebView cannot resolve a VPN name. Any other
+      // app can, so the system browser gets the name.
+      for (final (probe, inApp) in [(separate, true), (shared, true), (none, false)]) {
+        testWidgets(
+          'with VPN mode on, Open uses the ${inApp ? 'local address in the app' : 'VPN name in the system browser'}'
+          '${probe.perServiceStorage ? ', with separate storage' : ''}',
+          (tester) async {
+            const vpn = MethodChannel('holebridge/vpn');
+            final messenger = tester.binding.defaultBinaryMessenger;
+            messenger.setMockMethodCallHandler(
+              vpn,
+              (call) async => switch (call.method) {
+                'prepare' => true,
+                'dnsServers' => <String>[],
+                _ => null,
+              },
+            );
+            addTearDown(() => messenger.setMockMethodCallHandler(vpn, null));
+            await start(tester, () => probe);
+            await tester.tap(find.byTooltip('Settings'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(const Key('vpn-mode-switch')));
+            await _settle(tester);
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero)); // the engine's event is a real one
+            await tester.pumpAndSettle();
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<HostScreen>(find.byType(HostScreen)).vpnMode,
+              isTrue,
+              reason: 'the host screen follows the switch, so Copy address copies the name',
+            );
+
+            await tester.tap(openOf('web'));
+            await tester.pumpAndSettle();
+
+            expect(views.loads, [if (inApp) Uri.parse('https://127.0.0.1:8443/')]);
+            expect(external, [if (!inApp) Uri.parse('https://web.living-room.internal/')]);
+          },
+        );
+      }
+
       testWidgets('T10: a probe that throws counts as no WebView', (tester) async {
         await start(tester, () => throw StateError('probe failed'));
 
@@ -696,6 +901,23 @@ void main() {
         isEmpty,
         reason: 'a TV with no WebView shows the address and opens no browser',
       );
+    });
+
+    testWidgets('on a TV the focused control has a ring before any key is pressed', (tester) async {
+      addTearDown(() => FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic);
+      await tester.pumpWidget(
+        HoleBridgeApp(
+          host: FakeEngineHost(),
+          store: HostStore(_MemoryBackend()),
+          platform: Platform.android,
+          detectTv: () async => true,
+        ),
+      );
+      await _settle(tester);
+      final button = find.widgetWithText(FilledButton, 'Add from phone');
+      final material = find.descendant(of: button, matching: find.byType(Material)).first;
+      final side = (tester.widget<Material>(material).shape! as OutlinedBorder).side;
+      expect(side.style == BorderStyle.solid && side.width >= 3, isTrue, reason: 'the ring of tvFocusTheme');
     });
 
     testWidgets('A1: the browser screen knows whether it runs on a TV', (tester) async {

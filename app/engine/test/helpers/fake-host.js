@@ -8,6 +8,7 @@ const TCP = require('bare-tcp')
 const NoiseSecretStream = require('@hyperswarm/secret-stream')
 const b4a = require('b4a')
 const UDX = require('udx-native')
+const sodium = require('sodium-universal')
 const keys = require('../../lib/keys.js')
 const protocol = require('../../lib/protocol.js')
 const { Session, Budget } = require('../../lib/mux.js')
@@ -67,16 +68,21 @@ function handshakeEntry(service) {
  *   127.0.0.1. The listener runs the Noise handshake (IK) under the host key pair, and destroys any remote
  *   key but the client key pair, as the DHT firewall does.
  * - version: protocol version in the handshake, default 1. Another value tests a version mismatch.
+ * - identity: null (default), or the seed (32 bytes) of the identity key whose proof the host sends to an app that
+ *   asks for it. staleProof: true makes the host sign another handshake hash, as a recorded proof would.
+ * - pin: '' (default), or the PIN the host wants before it sends its services. pinWait is the wait it answers a wrong
+ *   one with, default 0.
  * - onStream: null (default), or a function that receives each admitted app stream, from the DHT or the
  *   LAN, before the channel opens. A test writes raw frames to it, below the host's own mux.
  *
  * The result has publicKey (the host public key to dial), client (the client key pair the firewall
  * admits, for the test to dial with), lanPort (the LAN listener's TCP port, or null unless lan is true),
  * appFlags (the handshake flags of each app that connected, in order: the array fills as apps connect),
+ * pins (each PIN an app sent, in order),
  * pushServices(list) (replaces the service list and sends each open app a services message, 8; see its
  * definition) and close(), which stops the servers, their sockets and its DHT node. Nothing here logs keys.
  */
-async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, lan = false, version = 1, onStream = null }) {
+async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, lan = false, version = 1, onStream = null, identity = null, staleProof = false, pin = '', pinWait = 0 }) {
   const pairs = await keys.derive(keys.normalize(key), appKey)
   const byName = new Map(services.map((s) => [s.name, s]))
   const budget = new Budget(256 * MIB)
@@ -86,6 +92,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
   let helloFor = null // appFlags -> the handshake the host sends, built once the LAN port is known
   let lanServer = null
   let lanPort = null
+  const pins = [] // the PINs apps sent (the result's pins)
   const appFlags = [] // the handshake flags of each app that connected, in order (the result's appFlags)
 
   const dht = new DHT({ bootstrap: testnet.bootstrap })
@@ -158,6 +165,12 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
     }
 
     const deliver = async (index, message) => {
+      if (index === 11) {
+        pins.push(message.pin)
+        if (message.pin === pin) channel.messages[8].send({ services: services.map(handshakeEntry) })
+        else channel.messages[12].send({ wait: pinWait })
+        return
+      }
       if (socket.destroyed) return // a message that waited in the queue while its connection closed
       if (index === 0 && byName.get(message.service)?.target === 'hang') await delay(HANG_MS)
       if (index === 9 && isUdp(message.service)) return openFlow(message)
@@ -176,7 +189,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
         // The host opens its side when the app's open arrives, so its handshake can depend on the app's flags.
         onopen: (remote) => {
           appFlags.push(remote.flags)
-          channel.open(helloFor(remote.flags))
+          channel.open(withAccess(helloFor(remote.flags), remote.flags, socket.handshakeHash))
           channels.add(channel)
         },
         messages: protocol.messages.map((encoding, index) => ({
@@ -195,6 +208,19 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
         budget
       })
     })
+  }
+
+  // withAccess adds the identity proof, for an app that asked for it, and the PIN flag, whose handshake lists nothing.
+  const withAccess = (hello, appFlags, handshakeHash) => {
+    if (pin !== '') hello = { ...hello, flags: hello.flags | protocol.FLAG.pin, services: [] }
+    if (identity === null || (appFlags & protocol.FLAG.identity) === 0) return hello
+    const key = b4a.alloc(32)
+    const secret = b4a.alloc(64)
+    sodium.crypto_sign_seed_keypair(key, secret, identity)
+    const proof = b4a.alloc(64)
+    const hash = staleProof ? b4a.alloc(64) : handshakeHash
+    sodium.crypto_sign_detached(proof, b4a.concat([b4a.from('holebridge identity v1'), hash]), secret)
+    return { ...hello, flags: hello.flags | protocol.FLAG.identity, identity: { key, proof } }
   }
 
   // lanAccept runs the LAN listener's side of one TCP connection: the Noise handshake under the host key
@@ -262,7 +288,7 @@ async function createFakeHost({ testnet, key, appKey, services = [], flags = 0, 
     await close()
     throw err
   }
-  return { publicKey: pairs.host.publicKey, client: pairs.client, lanPort, appFlags, close, pushServices }
+  return { publicKey: pairs.host.publicKey, client: pairs.client, lanPort, appFlags, pins, close, pushServices }
 }
 
 /**

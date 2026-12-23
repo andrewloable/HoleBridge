@@ -11,7 +11,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"sort"
@@ -20,12 +19,10 @@ import (
 	"time"
 
 	"github.com/andrewloable/HoleBridge/internal/config"
-	"github.com/andrewloable/HoleBridge/internal/keys"
 	"github.com/andrewloable/HoleBridge/internal/mux"
 	"github.com/andrewloable/HoleBridge/internal/protocol"
 	"github.com/andrewloable/HoleBridge/internal/udpflow"
 	"github.com/andrewloable/HoleBridge/pears/hyperdht"
-	"github.com/andrewloable/HoleBridge/pears/noise"
 	"github.com/andrewloable/HoleBridge/pears/secretstream"
 )
 
@@ -50,6 +47,10 @@ type Options struct {
 	Log   *slog.Logger
 	Kinds func(service string) protocol.Kind
 	Touch func(service string)
+
+	// Identity is the host's identity key (config.LoadIdentity), or nil for a host that proves none. A secret, never
+	// logged.
+	Identity ed25519.PrivateKey
 
 	// Dir is the config directory whose host.json Reload re-reads.
 	Dir string
@@ -89,7 +90,7 @@ type service struct {
 	idle    time.Duration
 }
 
-// Host serves the services of one configuration under one key on one DHT node.
+// Host serves the services of one configuration on one DHT node, under the host key and the scoped keys.
 type Host struct {
 	log           *slog.Logger
 	dht           *hyperdht.DHT
@@ -100,40 +101,40 @@ type Host struct {
 	streamOptions func(secretstream.Options)                      // test hook: the options each DHT session is set up with
 	udpDial       func(network, address string) (net.Conn, error) // test hook: the dialer of each UDP flow, nil for net.Dial
 	limits        config.Limits
-	dir           string           // the config directory Reload re-reads host.json from; empty means none
-	appKey        [32]byte         // the application key Reload derives the key pairs with: a secret, never logged
-	relayServer   *[32]byte        // the relay server's public key when host.json has a relay, else nil: read at start
-	lan           bool             // the LAN route is on: each handshake carries the LAN block
-	lanPort       uint64           // the LAN TCP port, from host.json
-	lanDiscovery  uint64           // the LAN UDP discovery port, from host.json: sent to an app that sets the discovery port flag
-	budget        *mux.Budget      // the receive budget, shared by the process's sessions
-	streams       *mux.Counter     // the streams in total, shared by the process's sessions
-	udp           *udpflow.Counter // the UDP flows in total, shared by the process's sessions
-	resume        *mux.ResumeTable // the streams of every session; a dropped session's streams wait here for a reattach
-	announce      uint64           // the protocol version the handshake and a refusal announce: protocolVersion, unless AnnounceVersionForTest changed it
+	dir           string             // the config directory Reload re-reads host.json from; empty means none
+	appKey        [32]byte           // the application key Reload derives the key pairs with: a secret, never logged
+	identity      ed25519.PrivateKey // proves the host to an app that asks (prove), or nil: a secret, never logged
+	relayServer   *[32]byte          // the relay server's public key when host.json has a relay, else nil: read at start
+	lan           bool               // the LAN route is on: each handshake carries the LAN block
+	lanPort       uint64             // the LAN TCP port, from host.json
+	lanDiscovery  uint64             // the LAN UDP discovery port, from host.json: sent to an app that sets the discovery port flag
+	budget        *mux.Budget        // the receive budget, shared by the process's sessions
+	streams       *mux.Counter       // the streams in total, shared by the process's sessions
+	udp           *udpflow.Counter   // the UDP flows in total, shared by the process's sessions
+	resume        *mux.ResumeTable   // the streams of every session; a dropped session's streams wait here for a reattach
+	announce      uint64             // the protocol version the handshake and a refusal announce: protocolVersion, unless AnnounceVersionForTest changed it
 
 	// lifeMu serialises Run's start and stop with Reload, which may listen again under a new key. ctx is the
 	// context Run was given; a reload that listens again uses it.
 	lifeMu sync.Mutex
 	ctx    context.Context
 
-	mu        sync.Mutex
-	kp        noise.KeyPair               // the host key pair the server listens under
-	clientPub [32]byte                    // the one key the firewall admits
-	srv       *hyperdht.Server            // the server that serves now; nil while Run does not listen
-	names     []string                    // the service names, sorted: the handshake lists them in this order
-	services  map[string]service          // by name: what an open is dialed to
-	conns     map[*hyperdht.Conn]struct{} // the live connections: one session each, for the one key
-	links     map[*link]struct{}          // the sessions, each with a channel a services list can be pushed on
+	mu       sync.Mutex
+	main     *endpoint                   // the host key: it opens every service
+	scoped   map[string]*endpoint        // the scoped keys that serve now, by name
+	wanted   map[string]config.ScopedKey // the scoped keys of host.json at start, which Run serves
+	names    []string                    // the service names, sorted: the handshake lists them in this order
+	services map[string]service          // by name: what an open is dialed to
+	links    map[*link]struct{}          // the sessions, each with a channel a services list can be pushed on
 	// streamMeters are the streams whose forward runs, each with the meter it counts on (streamMeter). A reattach
 	// moves a stream's count with it, so the set is read and changed under mu.
 	streamMeters map[*streamMeter]struct{}
 }
 
 // New returns a host for cfg. The host key pair and the client key pair come from cfg.Key and appKey
-// (internal/keys). New does not listen: Run does.
+// (internal/keys). New does not listen: Run does, and Run derives the scoped keys too.
 func New(cfg *config.Config, appKey [32]byte, opts Options) (*Host, error) {
-	d, err := keys.Derive(cfg.Key, appKey)
+	main, err := newEndpoint(config.MainKey, cfg.Key, appKey, cfg.PIN, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -165,16 +166,19 @@ func New(cfg *config.Config, appKey [32]byte, opts Options) (*Host, error) {
 		limits:        cfg.Limits,
 		dir:           opts.Dir,
 		appKey:        appKey,
+		identity:      opts.Identity,
 		relayServer:   relayServer,
 		lan:           cfg.LAN.Enabled == nil || *cfg.LAN.Enabled,
 		lanPort:       uint64(cfg.LAN.Port),
 		lanDiscovery:  uint64(cfg.LAN.DiscoveryPort),
+		main:          main,
+		scoped:        map[string]*endpoint{},
+		wanted:        cfg.Keys,
 		names:         names,
 		services:      services,
 		budget:        mux.NewBudget(uint64(cfg.Limits.ReceiveBudget)),
 		streams:       mux.NewCounter(cfg.Limits.StreamsTotal),
 		udp:           udpflow.NewCounter(cfg.Limits.UDPFlowsTotal),
-		conns:         map[*hyperdht.Conn]struct{}{},
 		links:         map[*link]struct{}{},
 		streamMeters:  map[*streamMeter]struct{}{},
 	}
@@ -189,9 +193,6 @@ func New(cfg *config.Config, appKey [32]byte, opts Options) (*Host, error) {
 		h.dial = nd.DialContext
 	}
 	h.resume = mux.NewResumeTable(mux.ResumeConfig{PerStream: resumePerStream, Total: resumeTotal, Grace: resumeGrace}, h.clock)
-	copy(h.kp.Public[:], d.Host.Public().(ed25519.PublicKey))
-	copy(h.kp.Secret[:], d.Host)
-	copy(h.clientPub[:], d.Client.Public().(ed25519.PublicKey))
 	return h, nil
 }
 
@@ -234,14 +235,14 @@ func buildServices(cfg *config.Config) ([]string, map[string]service, error) {
 }
 
 // handshake returns the services handshake a session's app is sent when its channel opens. The services are
-// servicesList; the LAN block is there while the LAN route is on. It is built per session, so a kind learned
+// servicesList of the key the session came in on; the LAN block is there while the LAN route is on. It is built per session, so a kind learned
 // mid-session shows at the next session start. appFlags are the app's handshake flags. The discovery port goes
 // in the LAN block only when the app set FlagDiscoveryPort too: an older peer rejects the extra bytes, so it is
 // never sent to one (docs/architecture.md, Encoding). relayed is true for a DHT connection claimed through a relay
 // pairing (hyperdht.AcceptedConn.Relayed). FlagRelayed is set only then, and only for an app that set it too, so
 // no other session's handshake changes (decisions D39).
-func (h *Host) handshake(appFlags uint64, relayed bool) protocol.Handshake {
-	hs := protocol.Handshake{Version: h.announce, Flags: hostFlags, Services: h.servicesList()}
+func (h *Host) handshake(ep *endpoint, appFlags uint64, relayed bool) protocol.Handshake {
+	hs := protocol.Handshake{Version: h.announce, Flags: hostFlags, Services: h.servicesList(ep)}
 	if h.lan {
 		hs.Flags |= protocol.FlagLAN
 		hs.LAN = &protocol.LAN{Addresses: lanAddresses(), Port: h.lanPort, DiscoveryPort: h.lanDiscovery}
@@ -255,14 +256,17 @@ func (h *Host) handshake(appFlags uint64, relayed bool) protocol.Handshake {
 	return hs
 }
 
-// servicesList returns the services in handshake entries, in name order. A service with no kind takes the kind
+// servicesList returns the services that ep opens in handshake entries, in name order. A service with no kind takes the kind
 // of the Kinds option, or unknown (docs/architecture.md, Service kinds). A reload pushes this list to the open
 // sessions as message 8.
-func (h *Host) servicesList() []protocol.Service {
+func (h *Host) servicesList(ep *endpoint) []protocol.Service {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var list []protocol.Service
 	for _, name := range h.names {
+		if !ep.opens(name) {
+			continue
+		}
 		s := h.services[name]
 		kind := s.kind
 		if kind == protocol.KindUnknown && h.kinds != nil {
@@ -273,33 +277,26 @@ func (h *Host) servicesList() []protocol.Service {
 	return list
 }
 
-// udpServices returns the udp services, by name.
-func (h *Host) udpServices() map[string]service {
+// udpServices returns the udp services that ep opens, by name.
+func (h *Host) udpServices(ep *endpoint) map[string]service {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := map[string]service{}
 	for name, s := range h.services {
-		if s.udp {
+		if s.udp && ep.opens(name) {
 			out[name] = s
 		}
 	}
 	return out
 }
 
-// udpTarget resolves the target of a udp service for a new flow. A service that a reload removed, or that is no
-// longer udp, has none, so its new flows are dropped.
-func (h *Host) udpTarget(name string) (string, bool) {
+// udpTarget resolves the target of a udp service for a new flow of a session of ep. A service that a reload removed,
+// that is no longer udp or that ep does not open has none, so its new flows are dropped.
+func (h *Host) udpTarget(ep *endpoint, name string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s, ok := h.services[name]
-	return s.addr, ok && s.udp
-}
-
-// clientKey returns the one key the firewall admits now.
-func (h *Host) clientKey() [32]byte {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.clientPub
+	return s.addr, ok && s.udp && ep.opens(name)
 }
 
 // addLink and removeLink register a session, so that a reload can push to it; liveLinks returns them all.
@@ -341,132 +338,15 @@ func kindOf(s string) protocol.Kind {
 	return protocol.KindUnknown
 }
 
-// Run listens on the DHT under the host key pair and serves sessions until ctx is done. It returns nil
-// when ctx is done and an error when the server cannot listen. A reload that changes the key listens again
-// under the new one.
-func (h *Host) Run(ctx context.Context) error {
-	h.lifeMu.Lock()
-	h.ctx = ctx
-	h.mu.Lock()
-	kp, clientPub := h.kp, h.clientPub
-	h.mu.Unlock()
-	err := h.listen(ctx, kp, clientPub)
-	h.lifeMu.Unlock()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return fmt.Errorf("host: listen: %w", err)
-	}
-	h.log.Info("listening")
-
-	<-ctx.Done()
-	h.lifeMu.Lock()
-	h.stop()
-	h.lifeMu.Unlock()
-	return nil
-}
-
-// listen listens under kp on a new server that admits clientPub, and makes it the server that serves. The server
-// it replaces is closed, and so are the sessions, which were admitted under the old key. When listen fails the
-// old server keeps serving. The caller holds lifeMu.
-func (h *Host) listen(ctx context.Context, kp noise.KeyPair, clientPub [32]byte) error {
-	srv := h.dht.CreateServer(h.serverOptions(clientPub))
-	if err := srv.Listen(ctx, kp); err != nil {
-		srv.Close()
-		return err
-	}
-	h.mu.Lock()
-	old := h.srv
-	h.srv, h.kp, h.clientPub = srv, kp, clientPub
-	h.mu.Unlock()
-	if old != nil {
-		old.Close()
-	}
-	h.closeAll()
-	go h.acceptLoop(srv)
-	return nil
-}
-
-// serverOptions returns the options of the server that listens under the host key and admits clientPub. The server has
-// a relayThrough policy only when host.json has a relay (docs/architecture.md, Relay route): the policy offers the relay
-// when a dial is forced or this host's own NAT is randomized, and reads that NAT from the DHT at each call.
-func (h *Host) serverOptions(clientPub [32]byte) hyperdht.ServerOptions {
-	opts := hyperdht.ServerOptions{Firewall: h.firewall(clientPub), Keepalive: keepalive}
-	if h.relayServer != nil {
-		opts.RelayThrough = RelayThrough(h.relayServer, h.dht.NAT)
-	}
-	return opts
-}
-
-// stop ends the listening: the server closes, and so do the sessions. Run calls it when its context is done.
-// The caller holds lifeMu.
-func (h *Host) stop() {
-	h.mu.Lock()
-	srv := h.srv
-	h.srv = nil
-	h.mu.Unlock()
-	if srv != nil {
-		srv.Close()
-	}
-	h.closeAll()
-}
-
-// acceptLoop serves the connections srv accepts, until srv closes. A connection that arrives once srv no longer
-// serves is destroyed: its key is no longer the one the host listens under.
-func (h *Host) acceptLoop(srv *hyperdht.Server) {
-	for {
-		accepted, err := srv.Accept()
-		if err != nil {
-			return // srv closed: Run stopped, or a reload replaced it
-		}
-		conn := accepted.Conn
-		if !h.trackServing(srv, conn) {
-			conn.Destroy()
-			return
-		}
-		if h.streamOptions != nil {
-			h.streamOptions(secretstream.Options{Keepalive: conn.Keepalive()})
-		}
-		relayed := accepted.Relayed()
-		go func() {
-			if err := h.serve(conn, false, relayed); err != nil {
-				h.log.Debug("session ended", "err", err)
-			}
-		}()
-	}
-}
-
-// firewall returns the firewall of a server that admits clientPub.
-func (h *Host) firewall(clientPub [32]byte) func(remote [32]byte, _ hyperdht.HandshakePayload) bool {
-	return func(remote [32]byte, _ hyperdht.HandshakePayload) bool {
-		return h.refuse(clientPub, remote)
-	}
-}
-
-// refuse is the firewall for clientPub. It refuses every key but clientPub, and that key once it has
-// SessionsPerKey live sessions (docs/architecture.md, Limits). A refused handshake gets no reply.
-func (h *Host) refuse(clientPub, remote [32]byte) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if remote != clientPub {
-		return true
-	}
-	if len(h.conns) >= h.limits.SessionsPerKey {
-		h.log.Warn("HB-LIMIT-REACHED", "limit", "sessionsPerKey")
-		return true
-	}
-	return false
-}
-
-// accept decides an open of the service name. An unknown service, or a UDP service, which uses flows,
-// is rejected. Otherwise accept dials the target within the target connect timeout, and rejects with
+// accept decides an open of the service name on a session of ep. An unknown service, one that ep does not open, or a
+// UDP service, which uses flows, is rejected. Otherwise accept dials the target within the target connect timeout, and rejects with
 // code 3 when the target refuses and code 4 when it does not answer in time. Reasons name no address and
 // no service (spec/ipc.md, rule 9). An accepted stream counts on m, the meter of the link that accepted it, while
 // it runs; a reattach moves it to the meter of the link that owns it (streamMeter), and its bytes count as they move.
-func (h *Host) accept(name string, m *meter) mux.AcceptResult {
+func (h *Host) accept(ep *endpoint, name string, m *meter) mux.AcceptResult {
 	h.mu.Lock()
 	svc, ok := h.services[name]
+	ok = ok && ep.opens(name)
 	h.mu.Unlock()
 	if !ok {
 		return mux.AcceptResult{Code: rejectUnknownService, Reason: "unknown service"}
@@ -494,50 +374,6 @@ func (h *Host) accept(name string, m *meter) mux.AcceptResult {
 		defer h.endStream(sm)
 		forward(st, conn, svc.idle, sm)
 	}}
-}
-
-// trackServing records c as a live connection when srv is still the server that serves. It reports false when
-// srv is no longer serving, and then records nothing.
-func (h *Host) trackServing(srv *hyperdht.Server, c *hyperdht.Conn) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.srv != srv {
-		return false
-	}
-	h.conns[c] = struct{}{}
-	return true
-}
-
-// trackAdmitted records s, a LAN stream, as a live connection when its key is the one the host admits now, in the
-// same step as the check, so that a reload which changes the key cannot miss it. It reports false otherwise.
-func (h *Host) trackAdmitted(s *hyperdht.Conn) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if s.RemotePublicKey() != h.clientPub {
-		return false
-	}
-	h.conns[s] = struct{}{}
-	return true
-}
-
-// untrack forgets a connection that ended. closeAll ends the live connections when the host stops listening
-// under a key.
-func (h *Host) untrack(c *hyperdht.Conn) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.conns, c)
-}
-
-func (h *Host) closeAll() {
-	h.mu.Lock()
-	conns := make([]*hyperdht.Conn, 0, len(h.conns))
-	for c := range h.conns {
-		conns = append(conns, c)
-	}
-	h.mu.Unlock()
-	for _, c := range conns {
-		c.Destroy()
-	}
 }
 
 // errors of a session that ends on the host's own decision.

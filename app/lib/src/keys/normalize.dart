@@ -1,17 +1,18 @@
-/// Key normalization for the 9-symbol key (docs/security.md#the-key).
+/// Key normalization for the 9-symbol key and the 18-symbol strong key (docs/security.md#the-key).
 ///
-/// Thrown by [normalizeKey] when input is not a valid key. [reason] is 'length' when the input does
-/// not have 9 symbols, and 'character' when a symbol is outside the Crockford alphabet (U included).
+/// Thrown by [normalizeKey] when input is not a valid key. [reason] is 'length' when the input
+/// has neither 9 nor 18 symbols, and 'character' when a symbol is outside the Crockford alphabet (U included).
 class KeyFormatException implements Exception {
   const KeyFormatException({required this.reason});
 
   final String reason;
 }
 
-const _alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/// The Crockford Base32 alphabet a key is written in: no I, L, O or U.
+const keyAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const _confusable = {'O': '0', 'I': '1', 'L': '1'};
 
-/// Normalizes typed key input to its 9 canonical symbols. Throws [KeyFormatException].
+/// Normalizes typed key input to its 9 or 18 canonical symbols. Throws [KeyFormatException].
 ///
 /// Case is ignored, ASCII dashes and spaces are dropped, O reads as 0, and I and L read as 1. Symbols
 /// are counted as code points. A length fault is reported before a character fault.
@@ -20,21 +21,21 @@ String normalizeKey(String input) {
     for (final symbol in input.runes.map(String.fromCharCode))
       if (symbol != '-' && symbol != ' ') _canonical(symbol),
   ];
-  if (symbols.length != 9) {
+  if (symbols.length != 9 && symbols.length != 18) {
     throw const KeyFormatException(reason: 'length');
   }
-  if (!symbols.every((symbol) => _alphabet.contains(symbol))) {
+  if (!symbols.every((symbol) => keyAlphabet.contains(symbol))) {
     throw const KeyFormatException(reason: 'character');
   }
   return symbols.join();
 }
 
-/// Formats a normalized key as three groups of three, for example 7KQ-M4X-9TR.
+/// Formats a normalized key in groups of three, for example 7KQ-M4X-9TR.
 String formatKey(String normalized) {
-  if (normalized.length != 9) {
-    throw ArgumentError('a normalized key has 9 symbols');
+  if (normalized.length != 9 && normalized.length != 18) {
+    throw ArgumentError('a normalized key has 9 or 18 symbols');
   }
-  return '${normalized.substring(0, 3)}-${normalized.substring(3, 6)}-${normalized.substring(6)}';
+  return [for (var i = 0; i < normalized.length; i += 3) normalized.substring(i, i + 3)].join('-');
 }
 
 /// True when [input] normalizes to a valid key.

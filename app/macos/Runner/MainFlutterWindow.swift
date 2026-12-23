@@ -12,4 +12,10 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  /// Closing the window ends the app: the tray's Quit does it, and the close button when there is no tray icon.
+  override func close() {
+    super.close()
+    NSApp.terminate(nil)
+  }
 }

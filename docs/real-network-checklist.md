@@ -5,6 +5,16 @@ every real-network item in the [M2 done-when list](roadmap.md#m2-mvp-every-route
 a place to record each result. It records no results: every table is blank until the owner fills it
 in.
 
+**What runs without you.** The NAT lab (`interop/natlab/run.sh`) runs the real host and app engine
+in one Linux container with simulated NATs, and covers the routes of items 1 to 5: LAN, direct, a home server
+or a phone behind a NAT that changes ports, a TCP and a UDP service on each, and a stream that survives leaving the
+house. Its pass is enough to go on with the release builds. This page is the last check on real devices,
+before a release is published.
+
+**Who connects to whom.** The host is always a Linux, Windows or macOS computer standing in for the
+home server. The other end is a phone, a TV or a desktop running the app. No item tunnels between two
+mobile devices ([decisions](decisions.md) D41).
+
 ## Before you start
 
 **What to record.** For each run: the date, the device and OS version, the network type at each end
@@ -14,22 +24,20 @@ or anything odd. Record the build under test too: `holebridge --version` on the 
 version each device shows.
 
 **What never to record,** in this file or in any record: an IP address, a Wi-Fi name, a hostname, a
-username, an email address, a location, the 9-symbol key, the relay key or the deployment's application
-key. Use the names in the table below. The QR code and the link carry both halves of the key
+username, an email address, a location, the 9-symbol key or the deployment's application key. Use the names in the table below. The QR code and the link carry both halves of the key
 ([cli.md](cli.md#hosting)): treat them as secrets, and do not keep screenshots that show them.
 
 **Devices and networks.**
 
 | Name here | What it is | Used in items |
 |---|---|---|
-| the host | A computer running `holebridge host`, on the home network | all |
-| the relay | A server with a public IPv4 address and open UDP ports, running `holebridge relay` | 3, 4, 5 (relay run) |
-| the phone | An Android phone, Android 10 or later | 2, 3, 4, 6, 7, 8 |
+| the host | A Linux, Windows or macOS computer running `holebridge host`, on the home network | all |
+| the phone | An Android phone, Android 10 or later | 2, 3, 4, 6, 7, 8, 9 |
 | the TV | An Android TV or Google TV box, Android 10 or later, with a remote and no camera | 1, 6, 7, 8 |
-| the laptop | A laptop running the desktop app | 5, 8 |
-| home network | The host's own network. It must allow device-to-device traffic, so not a guest network with client isolation | 1, 5 (LAN run), 6 |
+| the laptop | A laptop running the desktop app, not the host computer | 5, 8, 9 |
+| home network | The host's own network. It must allow device-to-device traffic, so not a guest network with client isolation | 1, 5 (LAN run), 6, 9 |
 | another network | A network that is neither the host's nor mobile data (open point 6) | 2, 5 (direct run) |
-| mobile data | Cellular data on the phone; on the host and the laptop for the relay run (open point 5) | 3, 4, 5 (relay run) |
+| mobile data | Cellular data on the phone | 3, 4 |
 
 **Host setup, once per run.** These commands are from [cli.md](cli.md#hosting). Replace each
 `<...>` with your own target and keep the targets out of the records. The steps below use the names
@@ -46,7 +54,7 @@ holebridge host
 record.
 
 **Reading the app.** The labels in the steps are the app's own ([cli.md](cli.md#the-app)). The
-**route badge** reads LAN, Direct or Relay. "Looking for host" is not a failure. A lookup that runs
+**route badge** reads LAN or Direct. "Looking for host" is not a failure. A lookup that runs
 without finding the host ends in "Can't reach host" with an error code (at most 60 s, or at once when
 the lookup fails at once); record that code.
 
@@ -66,7 +74,7 @@ TV has no host yet.
 4. Read the route badge.
 
 **Expected:** the badge reads LAN and the service loads in the TV's browser.
-**Fail:** the badge reads Direct, Relay or Can't reach host. Record the code if one shows.
+**Fail:** the badge reads Direct or Can't reach host. Record the code if one shows.
 
 | Date | Devices and OS versions | Network type (each end) | Route shown | Pass or fail | Notes |
 |---|---|---|---|---|---|
@@ -78,8 +86,6 @@ TV has no host yet.
 **Setup**
 - The phone holds the host (added by QR code or link).
 - The phone is on another network, not mobile data (open point 6).
-- No relay key is set on the phone (Settings > **Relay** empty). Then only a direct connection can
-  complete, so a pass shows the direct route.
 
 **Steps**
 1. Turn off the phone's connection to the home network and join the other network.
@@ -95,32 +101,22 @@ TV has no host yet.
 |  |  |  |  |  |  |
 |  |  |  |  |  |  |
 
-## 3. Both on mobile data, through the relay
+## 3. Phone on mobile data, directly
 
 **Setup**
-- The relay runs on the relay server. Run `holebridge relay --new-key` once, then `holebridge relay`.
-  Its output should read firewalled=false and randomized=false ([cli.md](cli.md#running-a-relay)).
-  Do not start the run until it does.
-- The same relay key is in the host's `host.json` (`relay`) and in the phone's Settings > **Relay**.
-  Restart `holebridge host` after editing `host.json`; before M3 a restart is needed.
-- The host and the phone are both on mobile data (open point 5). The phone's Wi-Fi is off.
+- The phone holds the host and is on mobile data with its Wi-Fi off. The host stays on the home network.
 
 **Steps**
-1. Check the relay output and restart the host.
-2. Open HoleBridge on the phone and wait for the host.
-3. Open the jellyfin tile (**Open**).
-4. Read the route badge.
-5. On the host, run `holebridge status` and read the route of the session ([cli.md](cli.md#commands)).
+1. Open HoleBridge on the phone and wait for the host. Note the seconds until it shows as connected.
+2. Open the jellyfin tile (**Open**) and read the route badge.
+3. On the phone, read **NAT type** in Settings > **Diagnostics**. On the host, read the Internet line of
+   `holebridge status`.
 
-**Expected:** the badge reads Relay and the service loads, and `holebridge status` lists the session
-with the route `relay`. The host tells the app that its session came through the relay, with a
-handshake flag ([decisions](decisions.md) D39), so the badge reads Relay only when the host build and
-the app build under test both know that flag.
-**Fail:** Can't reach host, with its error code. If the badge reads Direct, record it together with
-the route `holebridge status` shows. This item needs the relay route, so do not mark a Direct badge as
-a pass. If `holebridge status` shows `relay` and the badge reads Direct, the host build or the app
-build is older than D39: update both and run the item again. If it shows `direct`, the session did
-not come through the relay.
+**Expected:** the badge reads Direct and the service loads.
+**Not a failure, but record it:** Can't reach host, when the phone's NAT type reads "randomized" and the
+host's line says that the ports change. Such a pair needs a relay, which is not in this release
+([decisions](decisions.md) D42).
+**Fail:** Can't reach host with any other pair, with its error code.
 
 | Date | Devices and OS versions | Network type (each end) | Route shown | Pass or fail | Notes |
 |---|---|---|---|---|---|
@@ -130,8 +126,8 @@ not come through the relay.
 ## 4. Wi-Fi to mobile-data switch keeps playback
 
 **Setup**
-- The phone holds the host and has the relay key set (Settings > **Relay**), so a route exists after
-  the switch. The docs do not fix which route carries the stream after a switch; the badge decides.
+- The phone holds the host, and item 3 passed. If the phone cannot reach the host on mobile data, switch to
+  another network instead, and record that.
 - A video is playing in the jellyfin web service, opened in the in-app browser (**Open**).
 
 **Steps**
@@ -151,15 +147,14 @@ the item as passed.
 |  |  |  |  |  |  |
 |  |  |  |  |  |  |
 
-## 5. A DNS query through a udp service, on every route
+## 5. A DNS query through a udp service, on both routes
 
 **Setup**
 - The host has the dns service (kind udp), set up under Before you start.
 - The laptop holds the host and runs the desktop app. Its terminal has `dig`, which macOS includes.
-- Run the steps three times, one per route:
+- Run the steps twice, once per route:
   - LAN: the laptop on the home network.
-  - Direct: the laptop on another network, with no relay key.
-  - Relay: the laptop and the host on mobile data, with the relay key set on both (as in item 3).
+  - Direct: the laptop on another network.
 
 **Steps** (repeat for each route)
 1. Set up the network for the route. Open the app, wait for the host and read the route badge.
@@ -180,7 +175,6 @@ shows the route planned for that run.
 |---|---|---|---|---|---|
 |  |  |  | LAN |  |  |
 |  |  |  | Direct |  |  |
-|  |  |  | Relay |  |  |
 
 ## 6. A TV gets a host from a phone by handoff
 
@@ -274,20 +268,48 @@ Run this once on each of an Android phone, a TV and a laptop.
 |  |  |  |  |  |  |
 |  |  |  |  |  |  |
 
+## 9. Every host system, with a phone and a desktop client
+
+**Setup**
+- `holebridge host` runs on a Linux, a Windows and a macOS computer, one at a time or together, each
+  with its own key and the jellyfin and ssh services.
+- The phone and the laptop hold the host under test. All devices are on the home network.
+
+**Steps**, for each row of the table
+1. Open the app on the client and wait for the host.
+2. Open the jellyfin tile (**Open**).
+3. Open the ssh tile, copy its address and connect to it with an SSH client.
+4. Read the route badge.
+
+**Expected:** both services work and the badge reads LAN.
+**Fail:** Can't reach host, with its error code, or another badge. On a firewall prompt or a blocked
+port, record what had to be allowed.
+
+| Host system | Client | Date | OS versions | Route shown | Pass or fail | Notes |
+|---|---|---|---|---|---|---|
+| Linux | phone |  |  |  |  |  |
+| Linux | desktop |  |  |  |  |  |
+| Windows | phone |  |  |  |  |  |
+| Windows | desktop |  |  |  |  |  |
+| macOS | phone |  |  |  |  |  |
+| macOS | desktop |  |  |  |  |  |
+
 ## Release record
 
-The M2 release needs a recorded pass for every item. Item 5 needs a pass on each of its three routes.
+The M2 release needs a recorded pass for every item. Item 5 needs a pass on both of its routes,
+and item 9 on each of its six rows.
 
 | Item | Section | Passed on (date) | Devices and OS versions | Notes |
 |---|---|---|---|---|
 | 1 | TV on the host's LAN, LAN route | | | |
 | 2 | Phone on another network, direct | | | |
-| 3 | Both on mobile data, relay | | | |
+| 3 | Phone on mobile data, direct | | | |
 | 4 | Wi-Fi to mobile-data switch keeps playback | | | |
-| 5 | DNS through a udp service, LAN, direct and relay | | | |
+| 5 | DNS through a udp service, LAN and direct | | | |
 | 6 | TV gets a host by handoff | | | |
 | 7 | VPN mode, names by name, HoleBridge in the background | | | |
 | 8 | Fresh device, store to first Open under 2 minutes | | | |
+| 9 | Linux, Windows and macOS hosts, each with a phone and a desktop client | | | |
 
 ## Open points
 
@@ -303,11 +325,11 @@ These are choices the docs have not made. The checklist does not make them; the 
    The owner confirms or changes this.
 4. **Stall limit (item 4).** The roadmap gives no number. The owner sets the longest acceptable stall
    before the run.
-5. **Mobile data for the relay run (items 3 and 5).** The docs describe a host on carrier NAT but not how
-   to put the host on mobile data, for example a phone hotspot with the host tethered to it. The owner
-   chooses the setup.
+5. **Carrier NAT (item 3).** Settled 2026-12-23: the host stays on its home line, whatever that line's NAT
+   is, and only the client uses mobile data. No item needs a relay ([decisions](decisions.md) D42).
 6. **Network for the direct run (item 2).** The page asks for another network that is not mobile data,
    because mobile data may not hole-punch ([relay route](architecture.md#relay-route)). The owner may
-   choose another network.
+   choose another network. A home line behind carrier NAT can also stop a direct connection: if every
+   direct run fails, record it and ask whether items 2 and 5 need a host on another line.
 7. **Forcing a route (all items).** The docs have no switch to force a route. This page sets the route by
    where the devices are and reads the badge. The owner decides whether a test-only switch is needed.

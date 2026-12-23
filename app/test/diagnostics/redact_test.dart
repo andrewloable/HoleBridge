@@ -27,6 +27,12 @@ void main() {
     }
   });
 
+  test('a strong key is removed whole, dashed or not', () {
+    for (final key in ['7KQ-M4X-9TR-2WD-8HP-A3F', '7kqm4x9tr2wd8hpa3f', '7KQ%2DM4X%2D9TR%2D2WD%2D8HP%2DA3F']) {
+      expect(redact('key $key ok', const []), 'key [redacted] ok');
+    }
+  });
+
   test('text that is not an address or a key stays', () {
     const text = 'at 12:30:45 on app 2.7.5, HB-LOOKUP-TIMEOUT';
     expect(redact(text, const []), text);

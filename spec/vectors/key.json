@@ -1,5 +1,5 @@
 {
-  "description": "PROVISIONAL, not frozen: do not commit this file until the owner runs HoleBridge-3vg or accepts the proposed Argon2id cost (docs/security.md, Derivation); committing freezes the normalization. Hand-written normalization cases for docs/security.md#the-key, shared by the Go, Dart and engine suites. Input rules: case is ignored, ASCII dashes and spaces are removed, O reads as 0, I and L read as 1. A valid input then has 9 symbols of the Crockford alphabet 0123456789ABCDEFGHJKMNPQRSTVWXYZ. An invalid input has exactly one fault: character (a symbol outside the alphabet, U included) or length (not 9 symbols). spec/gen/derive.js checks every expected value against these rules. Test values only.",
+  "description": "PROVISIONAL, not frozen: do not commit this file until the owner runs HoleBridge-3vg or accepts the proposed Argon2id cost (docs/security.md, Derivation); committing freezes the normalization. Hand-written normalization cases for docs/security.md#the-key, shared by the Go, Dart and engine suites. Input rules: case is ignored, ASCII dashes and spaces are removed, O reads as 0, I and L read as 1. A valid input then has 9 symbols, or 18 for a strong key (docs/designs/strong-keys.md), of the Crockford alphabet 0123456789ABCDEFGHJKMNPQRSTVWXYZ. An invalid input has exactly one fault: character (a symbol outside the alphabet, U included) or length (neither 9 nor 18 symbols). spec/gen/derive.js checks every expected value against these rules. Test values only.",
   "valid": [
     { "input": "7KQ-M4X-9TR", "normalized": "7KQM4X9TR" },
     { "input": "7kq-m4x-9tr", "normalized": "7KQM4X9TR" },
@@ -36,7 +36,11 @@
     { "input": "7KQM4X9TI", "normalized": "7KQM4X9T1" },
     { "input": "7KQM4X9TL", "normalized": "7KQM4X9T1" },
     { "input": "7k0m4x9tr", "normalized": "7K0M4X9TR" },
-    { "input": "AaBbCcDdE", "normalized": "AABBCCDDE" }
+    { "input": "AaBbCcDdE", "normalized": "AABBCCDDE" },
+    { "input": "7KQM4X9TR2WD8HPA3F", "normalized": "7KQM4X9TR2WD8HPA3F" },
+    { "input": "7KQ-M4X-9TR-2WD-8HP-A3F", "normalized": "7KQM4X9TR2WD8HPA3F" },
+    { "input": "7kq m4x 9tr 2wd 8hp a3f", "normalized": "7KQM4X9TR2WD8HPA3F" },
+    { "input": "OIL-oil-9TR-2WD-8HP-A3F", "normalized": "0110119TR2WD8HPA3F" }
   ],
   "invalid": [
     { "input": "7KQM4X9TU", "error": "character" },
@@ -68,6 +72,10 @@
     { "input": "7KQM4X9TRA", "error": "length" },
     { "input": "7KQ-M4X-9TR-A", "error": "length" },
     { "input": "7KQM4X9TRAB", "error": "length" },
-    { "input": "0123456789", "error": "length" }
+    { "input": "0123456789", "error": "length" },
+    { "input": "7KQM4X9TR2WD8HPA3", "error": "length" },
+    { "input": "7KQ-M4X-9TR-2WD-8HP-A3F-7", "error": "length" },
+    { "input": "7KQM4X9TR2WD8HPA3F7KQM4X9TR", "error": "length" },
+    { "input": "7KQM4X9TR2WD8HPA3U", "error": "character" }
   ]
 }

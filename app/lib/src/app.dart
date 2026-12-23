@@ -20,12 +20,14 @@ import 'browser/profiles.dart';
 import 'browser/webview_adapter.dart';
 import 'browser/webview_profile.dart';
 import 'browser/webview_shim_channel.dart';
+import 'desktop/tray.dart';
 import 'engine/engine_host.dart';
 import 'engine/ipc_codec.dart' show IpcDesync;
 import 'engine/lifecycle.dart';
 import 'errors.g.dart';
 import 'links/incoming_links.dart';
 import 'store/host_store.dart';
+import 'store/secure_backend.dart' show StoreUnavailable;
 import 'tv/tv_focus.dart';
 import 'ui/add_host_screen.dart';
 import 'ui/diagnostics_screen.dart';
@@ -34,6 +36,8 @@ import 'ui/handoff_send_screen.dart';
 import 'ui/handoff_tv_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/host_screen.dart';
+import 'ui/hosts_screen.dart';
+import 'ui/qr_scanner.dart';
 import 'ui/service_tile.dart' show vpnNameOf;
 import 'ui/settings_screen.dart';
 import 'vpn/vpn_controller.dart';
@@ -78,7 +82,8 @@ enum _Engine { starting, running, failed }
 ///
 /// The controller and the lifecycle are built here. The engine starts in initState. The lifecycle
 /// observer and the controller listener are added once the engine runs, and removed on teardown. A
-/// failed start, or a restart that fails after a crash, shows HB-ENGINE-DOWN with a retry.
+/// failed start, or a restart that fails after a crash, shows HB-ENGINE-DOWN with a retry. A password store that does not
+/// open shows HB-STORE-UNAVAILABLE.
 class HoleBridgeApp extends StatefulWidget {
   const HoleBridgeApp({
     super.key,
@@ -91,6 +96,7 @@ class HoleBridgeApp extends StatefulWidget {
     this.profiles,
     this.webViewProbe,
     this.launchExternal,
+    this.desktop,
   });
 
   final EngineHost host;
@@ -122,6 +128,9 @@ class HoleBridgeApp extends StatefulWidget {
   /// Opens an address in the system browser. Null, the default, is url_launcher as an external application.
   final Future<bool> Function(Uri url)? launchExternal;
 
+  /// The tray, close to tray and Start at login. Null, the default, is a phone or a TV, which has none.
+  final DesktopShell? desktop;
+
   @override
   State<HoleBridgeApp> createState() => _HoleBridgeAppState();
 }
@@ -137,6 +146,9 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   /// The home screen follows this. A ValueNotifier, not a rebuilt MaterialApp.home, because the navigator
   /// keeps the first home it built.
   final ValueNotifier<_Engine> _engine = ValueNotifier(_Engine.starting);
+
+  /// The code the failed screen shows.
+  String _failedCode = _engineDownCode;
 
   /// The navigator of the app, so a screen's Settings button can push the settings route.
   final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
@@ -202,12 +214,15 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     _engine.value = _Engine.starting;
     try {
       await _controller.start();
-    } catch (_) {
+    } catch (error) {
       // The error text is not shown or kept: the failed screen shows the code only.
+      _failedCode = error is StoreUnavailable ? 'HB-STORE-UNAVAILABLE' : _engineDownCode;
       if (mounted) _engine.value = _Engine.failed;
       return;
     }
     _isTv = await _detectTv();
+    // A TV has no touch screen, so the focus shows from the first screen on, not only once a key is pressed.
+    if (_isTv) FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
     // Not awaited: the mode is read when a service opens, and until the probe answers it is no WebView.
     unawaited(_probeOnce().then((probe) => _probe = probe));
     if (!mounted) return;
@@ -218,6 +233,36 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       _observing = true;
     }
     _engine.value = _Engine.running;
+    unawaited(_startDesktop());
+  }
+
+  /// The hosts the tray lists, as last sent, or null while there is no tray.
+  String? _trayHosts;
+
+  /// Shows the tray icon. Where there is none (a Linux desktop without its library), the app runs without it.
+  Future<void> _startDesktop() async {
+    try {
+      await widget.desktop?.start();
+    } catch (error, stack) {
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'desktop shell'));
+      return;
+    }
+    _trayHosts = '';
+    _listInTray();
+  }
+
+  /// Lists the hosts and their routes in the tray menu, when they changed.
+  void _listInTray() {
+    final desktop = widget.desktop;
+    if (desktop == null || _trayHosts == null || !mounted) return;
+    final hosts = [
+      for (final host in _controller.hosts)
+        TrayHost(id: host.id, name: host.name, route: _controller.view(host.id).route),
+    ];
+    final listed = [for (final host in hosts) '${host.id} ${host.route} ${host.name}'].join('\n');
+    if (listed == _trayHosts) return;
+    _trayHosts = listed;
+    unawaited(desktop.updateHosts(hosts));
   }
 
   /// Retry from the engine-down screen. After a start, it restarts the engine through the controller: a
@@ -235,8 +280,10 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   /// screen, and a later restart that works shows the home screen again.
   void _onController() {
     if (!mounted) return;
+    _listInTray();
     final down = _controller.lastErrorCode == _engineDownCode;
     if (down && _engine.value == _Engine.running) {
+      _failedCode = _engineDownCode;
       _engine.value = _Engine.failed;
     } else if (!down && _engine.value == _Engine.failed) {
       _engine.value = _Engine.running;
@@ -286,6 +333,9 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     }
   }
 
+  /// Opens the send screen for a TV's handoff link that was scanned or pasted on the Add host screen.
+  void _sendToTv(String link) => _openLink(SendHandoff(link));
+
   /// Opens the links that waited for the engine, once it runs.
   void _openWaitingLinks() {
     if (_engine.value != _Engine.running || _waitingLinks.isEmpty) return;
@@ -297,13 +347,21 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     });
   }
 
+  /// The camera of Scan QR, on Android and iOS (docs/decisions.md D43). Null hides Scan QR.
+  ScannerBuilder? get _scanner => switch (defaultTargetPlatform) {
+    TargetPlatform.android || TargetPlatform.iOS => (_, onCode) => QrScannerView(onCode: onCode),
+    _ => null,
+  };
+
   /// The add-host screen, with [initialLink] when a key link opened the app.
   Widget _addHostScreen({String? initialLink}) => AddHostScreen(
     controller: _controller,
     store: widget.store,
     isTv: _isTv,
     hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+    scannerBuilder: _scanner,
     onAddFromPhone: _isTv ? _openHandoff : null,
+    onHandoffLink: _isTv ? null : _sendToTv,
     onOpenSettings: _openSettings,
     initialLink: initialLink,
   );
@@ -359,7 +417,11 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     final host = await _hostOf(hostId);
     final lanAddresses = await widget.store.lanAddresses(hostId);
     if (host == null || !mounted) return;
-    final vpnMode = _vpn.enabled;
+    final mode = _browserMode;
+    // Android keeps this app out of its own VPN (VpnConfig), so a VPN name does not resolve in the app's WebView: it
+    // uses the 127.0.0.1 listeners. The system browser and a TV app are other apps, so they get the name.
+    final inApp = mode == BrowserMode.separate || mode == BrowserMode.shared;
+    final vpnMode = _vpn.enabled && !inApp;
     final vpnName = vpnMode ? vpnNameOf(service.name, host.name) : null;
     // Links to a service's real address (a host LAN address at its port, or a listed origin) map onto the tunnel.
     final originContext = OriginContext(
@@ -383,7 +445,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
           builder: (_) => BrowserScreen(
             hostId: hostId,
             service: service,
-            mode: _browserMode,
+            mode: mode,
             isTv: _isTv,
             tryOpening: service.kind == 'unknown',
             originContext: originContext,
@@ -398,13 +460,17 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
     );
   }
 
-  Widget _hostScreen(String hostId) => HostScreen(
-    controller: _controller,
-    store: widget.store,
-    hostId: hostId,
-    vpnMode: _vpn.enabled,
-    onOpenSettings: _openSettings,
-    onOpenService: (service) => unawaited(_openService(hostId, service)),
+  Widget _hostScreen(String hostId) => ListenableBuilder(
+    listenable: _vpn,
+    builder: (_, _) => HostScreen(
+      controller: _controller,
+      store: widget.store,
+      hostId: hostId,
+      vpnMode: _vpn.enabled,
+      onOpenHosts: () => unawaited(_navigator.currentState?.pushNamed<void>('/hosts')),
+      onOpenSettings: _openSettings,
+      onOpenService: (service) => unawaited(_openService(hostId, service)),
+    ),
   );
 
   /// The first screen: the spinner until the engine runs, then the home screen. While the engine is down
@@ -419,7 +485,9 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
         store: widget.store,
         isTv: _isTv,
         hostScreenBuilder: (context, hostId) => _hostScreen(hostId),
+        scannerBuilder: _scanner,
         onAddFromPhone: _isTv ? _openHandoff : null,
+        onHandoffLink: _isTv ? null : _sendToTv,
         onOpenSettings: _openSettings,
       ),
     },
@@ -443,7 +511,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
               child: TvFocusScope(child: child ?? const SizedBox.shrink()),
             ),
           ),
-          if (down) _EngineDownScreen(onRetry: () => unawaited(_retry())),
+          if (down) _EngineDownScreen(code: _failedCode, onRetry: () => unawaited(_retry())),
         ],
       );
     },
@@ -457,8 +525,16 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
         store: widget.store,
         vpn: _vpn,
         onOpenDiagnostics: () => Navigator.of(context).pushNamed('/diagnostics'),
+        desktop: widget.desktop,
       ),
       '/add-host' => _addHostScreen(),
+      '/hosts' => HostsScreen(
+        controller: _controller,
+        onOpen: (hostId) => unawaited(Navigator.of(context).pushNamed('/host', arguments: hostId)),
+        onAdd: () => unawaited(Navigator.of(context).pushNamed('/add-host')),
+        // The home screen reads the store again: it opens on another host, or on Add host.
+        onRemoved: () => unawaited(_navigator.currentState?.pushNamedAndRemoveUntil('/', (_) => false)),
+      ),
       '/diagnostics' => _DiagnosticsPage(controller: _controller, store: widget.store),
       '/host' => _hostScreen(settings.arguments! as String),
       _ => _home(),
@@ -469,6 +545,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'HoleBridge',
+      theme: tvFocusTheme(),
       navigatorKey: _navigator,
       scaffoldMessengerKey: _messenger,
       home: _home(),
@@ -483,8 +560,9 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
 /// because restartEngine needs a client, and a start that failed before it built one has none. After a start
 /// the retry calls AppController.restartEngine, which also covers a later failure.
 class _EngineDownScreen extends StatelessWidget {
-  const _EngineDownScreen({required this.onRetry});
+  const _EngineDownScreen({required this.code, required this.onRetry});
 
+  final String code;
   final VoidCallback onRetry;
 
   @override
@@ -495,7 +573,7 @@ class _EngineDownScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Expanded(child: ErrorView(_engineDownCode, '')),
+            Expanded(child: ErrorView(code, '')),
             const SizedBox(height: 16),
             FilledButton(autofocus: true, onPressed: onRetry, child: const Text('Retry')),
           ],

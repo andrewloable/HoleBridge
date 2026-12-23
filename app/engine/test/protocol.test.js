@@ -36,21 +36,24 @@ const BY_NAME = {
   'handshake-lan': handshake,
   'handshake-lan-discovery': handshake,
   'handshake-relayed': handshake,
+  'handshake-identity': handshake,
   'unordered-datagram': unordered
 }
 const encodingOf = (f) => (f.index === null ? BY_NAME[f.name] : messages[f.index])
 
 // The vectors write payloads and tokens as hex; the codec takes and returns bytes.
-const BYTE_FIELDS = ['payload', 'token']
+const BYTE_FIELDS = ['payload', 'token', 'key', 'proof']
 
 function toBytes(value) {
   const out = { ...value }
+  if (out.identity) out.identity = toBytes(out.identity)
   for (const key of BYTE_FIELDS) if (out[key] !== undefined) out[key] = hex(out[key])
   return out
 }
 
 function toHex(value) {
   const out = { ...value }
+  if (out.identity) out.identity = toHex(out.identity)
   for (const key of BYTE_FIELDS) if (out[key] !== undefined) out[key] = b4a.toString(out[key], 'hex')
   return out
 }
@@ -73,8 +76,8 @@ test('every invalid frame throws', catchThrows((t) => {
   }
 }))
 
-test('messages has 11 entries and messages[3] encodes data', catchThrows((t) => {
-  t.is(messages.length, 11, 'one encoding per message index, 0 to 10')
+test('messages has 13 entries and messages[3] encodes data', catchThrows((t) => {
+  t.is(messages.length, 13, 'one encoding per message index, 0 to 12')
   for (const f of valid.filter((v) => v.name === 'data')) {
     t.is(encodeHex(messages[3], toBytes(f.value)), f.hex, 'data frame')
   }

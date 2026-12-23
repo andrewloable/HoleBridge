@@ -418,7 +418,7 @@ func TestSharedPublicIPTriesLocalAddressFirst(t *testing.T) {
 		sim := newSimNet()
 		loop := sim.addPublic(addr("127.0.0.1", 4242))
 		var got []Address
-		callStub(t, "localAddresses", func() { got = localAddresses(loop) })
+		callStub(t, "localAddresses", func() { got = localAddresses(loop.Local()) })
 		want := []Address{addr("127.0.0.1", 4242)}
 		if len(got) != 1 || got[0] != want[0] {
 			t.Errorf("localAddresses = %v, want %v", got, want)

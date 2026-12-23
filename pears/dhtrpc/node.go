@@ -60,7 +60,7 @@ type Node struct {
 	id         [32]byte    // our table id: the peer id of our address when persistent, else random
 	persistent bool        // our id goes out in requests and replies
 	persist    bool        // a New node with Ephemeral false: persistent once NAT sampling allows
-	nat        *natSampler // our address as peers report it, and whether a ping reached our port
+	nat        *natSampler // our address as peers report it, and whether our port is open
 	boot       []*net.UDPAddr
 	ready      chan struct{} // closed when bootstrap is done
 	quit       chan struct{} // closed by Close
@@ -116,6 +116,7 @@ func open(cfg Config, ip net.IP) (*Node, error) {
 	if forced && ip != nil {
 		n.persistent = true
 		n.id = nodeID(local)
+		n.nat.unsolicitedPing(local.IP.String()) // open, as upstream's bootstrapper says of itself
 	} else {
 		rand.Read(n.id[:])
 	}
@@ -229,10 +230,6 @@ func (n *Node) peers() ([]table.Node, error) {
 // sender to the table, then a built-in command is answered, and any other command goes to its Handle.
 // A nil reply sends nothing.
 func (n *Node) handle(req *Request, from *net.UDPAddr) *Response {
-	// every request that reaches our port is a ping from outside, as the NAT check counts them
-	n.mu.Lock()
-	n.nat.unsolicitedPing(from.IP.String())
-	n.mu.Unlock()
 	if req.ID != nil {
 		n.learn(from, req.To)
 	}
@@ -407,14 +404,23 @@ func (n *Node) random() (table.Node, bool) {
 }
 
 // bootstrap asks each bootstrap node for the nodes nearest our id, and closes ready when all have
-// answered. A New node that asked to be persistent probes its port between the two rounds: when the
-// probe passes, it takes its sampled id and asks again, so the bootstrap nodes learn that id before
-// ready. Upstream runs an iterative query here. The query task replaces this single round.
+// answered. Before that, while our port has sent nothing, it probes whether the port is open. When it is, a
+// New node that asked to be persistent takes its sampled id and asks again, so the bootstrap nodes learn that
+// id before ready. Upstream runs an iterative query here. The query task replaces this single round.
 func (n *Node) bootstrap() {
+	probe := n.probePort()
+	if probe != nil {
+		n.mu.Lock()
+		for host := range probe.pings {
+			n.nat.unsolicitedPing(host)
+		}
+		n.mu.Unlock()
+	}
 	n.findBoot()
-	if n.persist {
-		if nat, ok := n.natCheck(); ok {
-			n.becomePersistent(nat)
+	if n.persist && probe != nil {
+		// persistent only when the probe and our own samples agree on the address, as upstream has it
+		if cur, open := n.NAT(), probe.info(); !cur.Firewalled && !open.Firewalled && open.Host == cur.Host {
+			n.becomePersistent(probe)
 			n.findBoot()
 		}
 	}

@@ -2,7 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-/// The field where the 9 symbols of a host's key are typed: three groups of three, with forgiving
+/// The field where the 9 symbols of a host's key, or the 18 of a strong key, are typed: groups of three, with forgiving
 /// input (case, dashes and spaces do not matter, see lib/src/keys/normalize.dart) and controls that a
 /// TV remote can reach.
 ///
@@ -24,6 +24,8 @@ class KeyEntryField extends StatelessWidget {
       autocorrect: false,
       enableSuggestions: false,
       keyboardType: TextInputType.text,
+      minLines: 1,
+      maxLines: 2, // a strong key does not fit on one line of a phone
       textInputAction: TextInputAction.done,
       style: Theme.of(context).textTheme.headlineSmall?.copyWith(letterSpacing: 4),
       decoration: const InputDecoration(
@@ -37,12 +39,12 @@ class KeyEntryField extends StatelessWidget {
 
 /// Writes the key as it is typed in its canonical form: upper case, O as 0, I and L as 1 (as
 /// normalizeKey reads them), and a dash after every third symbol. Dashes and spaces are dropped and put
-/// back in place, and at most 9 symbols are kept. Symbols are counted as code points, as normalizeKey
+/// back in place, and at most 18 symbols are kept. Symbols are counted as code points, as normalizeKey
 /// counts them, so a character outside the BMP (two UTF-16 units) is one symbol and is never split.
 /// Other symbols are kept as typed, so the controller refuses them with HB-KEY-INVALID. The cursor stays
 /// after the same symbol.
 class _KeyFormatter extends TextInputFormatter {
-  static const _maxSymbols = 9;
+  static const _maxSymbols = 18;
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
@@ -57,7 +59,7 @@ class _KeyFormatter extends TextInputFormatter {
       final character = String.fromCharCode(rune);
       final at = start;
       start += character.length;
-      if (character == '-' || character == ' ') continue;
+      if (character == '-' || character == ' ' || character == '\n') continue;
       if (symbols.length == _maxSymbols) break;
       final symbol = _canonical(character);
       if (at < cursor) {

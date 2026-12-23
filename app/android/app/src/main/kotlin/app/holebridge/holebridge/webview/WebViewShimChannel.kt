@@ -6,8 +6,8 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * The method channel "holebridge/webview" over [ops] (docs/decisions.md D40): isWebViewAvailable,
- * isMultiProfileSupported, setProfile {id, name}, deleteProfile {name}, tap {id, x, y}. Bad arguments answer
- * BAD_ARGUMENT; ops' exceptions map to PROFILE_REFUSED, MULTI_PROFILE_UNSUPPORTED and NO_SUCH_WEBVIEW. Error
+ * isMultiProfileSupported, setProfile {id, name}, deleteProfile {name}, tap {id, x, y}, wheel {id, x, y, dy}. Bad
+ * arguments answer BAD_ARGUMENT; ops' exceptions map to PROFILE_REFUSED, MULTI_PROFILE_UNSUPPORTED and NO_SUCH_WEBVIEW. Error
  * messages are fixed texts: no profile name, id or coordinate ever goes into one, and nothing is logged.
  */
 class WebViewShimChannel(private val ops: WebViewOps) : MethodChannel.MethodCallHandler {
@@ -37,6 +37,15 @@ class WebViewShimChannel(private val ops: WebViewOps) : MethodChannel.MethodCall
                     val y = call.float("y")
                     if (id == null || x == null || y == null) return result.badArgument()
                     ops.tap(id, x, y)
+                    result.success(null)
+                }
+                "wheel" -> {
+                    val id = call.long("id")
+                    val x = call.float("x")
+                    val y = call.float("y")
+                    val dy = call.float("dy")
+                    if (id == null || x == null || y == null || dy == null) return result.badArgument()
+                    ops.wheel(id, x, y, dy)
                     result.success(null)
                 }
                 else -> result.notImplemented()

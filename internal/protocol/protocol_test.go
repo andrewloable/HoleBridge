@@ -27,6 +27,7 @@ var frameTypes = map[string]any{
 	"handshake-lan":           Handshake{},
 	"handshake-lan-discovery": Handshake{},
 	"handshake-relayed":       Handshake{},
+	"handshake-identity":      Handshake{},
 	"open":                    Open{},
 	"opened":                  Opened{},
 	"reject":                  Reject{},
@@ -38,6 +39,8 @@ var frameTypes = map[string]any{
 	"services":                Services{},
 	"flow":                    Flow{},
 	"datagram":                Datagram{},
+	"pin":                     PIN{},
+	"pinRefused":              PINRefused{},
 	"unordered-datagram":      Datagram{},
 }
 
@@ -102,12 +105,12 @@ func TestDecodeInvalidFramesFail(t *testing.T) {
 	}
 }
 
-// Test case 4: Decode with index 11 returns ErrInvalid.
+// Test case 4: Decode with index 13 returns ErrInvalid.
 func TestDecodeUnknownIndexIsInvalid(t *testing.T) {
-	_, err := Decode(11, []byte{0x00})
+	_, err := Decode(13, []byte{0x00})
 	failIfStub(t, err)
 	if !errors.Is(err, ErrInvalid) {
-		t.Errorf("Decode(11) err = %v, want ErrInvalid", err)
+		t.Errorf("Decode(13) err = %v, want ErrInvalid", err)
 	}
 }
 

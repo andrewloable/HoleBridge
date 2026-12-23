@@ -24,8 +24,7 @@ func shareCmd(args []string, env Env, configDir string) error {
 
 // shareWith returns the share command, which runs its host through r (see hostRunner). The host serves one service
 // on a new temporary key, which lives as long as the process; the command prints the Sharing line and the banner with
-// the key block, and never writes host.json. The application key comes from app.key in the config directory, as it
-// does for host.
+// the key block, and never writes host.json. Its application key is as temporary as its key, and app.key is not read.
 func shareWith(r hostRunner) Command {
 	return func(args []string, env Env, configDir string) error {
 		words, opts, err := splitFlags(args, "name", "kind")
@@ -58,7 +57,9 @@ func shareWith(r hostRunner) Command {
 		if err != nil {
 			return err
 		}
-		appKey, err := loadOrCreateAppKey(dir)
+		// The link of a share goes to guests, so it carries an application key of its own, never the deployment's (D49).
+		appKey := keys.NewAppKey()
+		identity, err := config.LoadIdentity(dir)
 		if err != nil {
 			return err
 		}
@@ -71,6 +72,7 @@ func shareWith(r hostRunner) Command {
 		if err != nil {
 			return err
 		}
+		block += "Send the QR code or the link: the 9 symbols alone do not open a share.\n"
 
 		ctx, stop := hostContext()
 		defer stop()
@@ -81,6 +83,7 @@ func shareWith(r hostRunner) Command {
 		rh, err := r.Start(runCtx, hostRequest{
 			Config:    cfg,
 			AppKey:    appKey,
+			Identity:  identity,
 			LAN:       true,
 			Bootstrap: nodes,
 			Logger:    logger,

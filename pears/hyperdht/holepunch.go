@@ -11,6 +11,7 @@ import (
 	rand "math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -227,6 +228,8 @@ type holepuncher struct {
 	nat                natSamples
 	remoteFirewall     uint64
 	remoteAddresses    []remoteAddress
+	local              []Address // the peer's addresses on its own network (meetLocal)
+	answered           Address   // the address a responder has punched back to at once (punchBack), the zero Address when none
 	remoteHolepunching bool
 	punching           bool
 	isConnected        bool
@@ -300,14 +303,35 @@ func (p *holepuncher) updateRemote(firewall uint64, punching bool, addresses []A
 }
 
 // isRemoteLocked reports whether addr is one of the peer's addresses: its host, and its port when the peer gave
-// one (a randomizing peer gives its host only). The caller holds mu.
+// one (a randomizing peer gives its host only). The address of a fast open counts too. The caller holds mu.
 func (p *holepuncher) isRemoteLocked(addr Address) bool {
+	if p.answered.Port != 0 && p.answered == addr {
+		return true
+	}
 	for _, a := range p.remoteAddresses {
 		if a.addr.Host == addr.Host && (a.addr.Port == 0 || a.addr.Port == addr.Port) {
 			return true
 		}
 	}
-	return false
+	return slices.Contains(p.local, addr)
+}
+
+// meetLocal adds the private ones of addrs to the peer's addresses: the peer may come from there without a punch.
+func (p *holepuncher) meetLocal(addrs ...Address) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, a := range addrs {
+		if a.Host.IsPrivate() {
+			p.local = append(p.local, a)
+		}
+	}
+}
+
+// names reports whether from is one of the peer's addresses, also once the puncher is destroyed.
+func (p *holepuncher) names(from *net.UDPAddr) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.isRemoteLocked(addressOf(from))
 }
 
 // isVerifiedLocked reports whether host is a verified remote address. The caller holds mu.
@@ -371,6 +395,19 @@ func (p *holepuncher) openSession(addr Address) {
 	if sock := p.probeSocket(); sock != nil {
 		sendHolepunch(sock, addr, true)
 	}
+}
+
+// punchBack answers a fast open: it sends a punch to addr, where the client's probe came from, and takes addr as an
+// address of the peer. A client that hears it connects at once, and may never send its address list.
+func (p *holepuncher) punchBack(addr Address) {
+	sock := p.probeSocket()
+	if sock == nil {
+		return
+	}
+	p.mu.Lock()
+	p.answered = addr
+	p.mu.Unlock()
+	sendHolepunch(sock, addr, false) // never fails
 }
 
 // analyze reports whether the puncher's NAT is stable (upstream holepuncher analyze). A socket is unstable when both
@@ -900,11 +937,10 @@ func addSample(samples []natSample, host netip.Addr, port uint16) []natSample {
 	return append(samples, natSample{host: host, port: port, hits: 1})
 }
 
-// localAddresses returns the addresses of a socket that a peer on the same network can reach: the socket's own
-// address on a loopback socket, else the IPv4 addresses of its interfaces with the socket's port (lib/holepuncher.js
-// localAddresses).
-func localAddresses(sock punchSocket) []Address {
-	local := sock.Local()
+// localAddresses returns the addresses of a socket bound to local that a peer on the same network can reach: the
+// socket's own address on a loopback socket, else the IPv4 addresses of its interfaces with the socket's port
+// (lib/holepuncher.js localAddresses).
+func localAddresses(local *net.UDPAddr) []Address {
 	if ip4 := local.IP.To4(); ip4 != nil && ip4.IsLoopback() {
 		return []Address{addressOf(local)}
 	}

@@ -131,6 +131,40 @@ Future<void> _typeKeyAndAdd(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('on iOS the first host comes after the reason for the local network question', (tester) async {
+    final host = _answeringEngine();
+    final store = HostStore(_MemoryBackend());
+    final controller = await _started(host, store);
+    final screen = AddHostScreen(controller: controller, store: store, hostScreenBuilder: _hostScreenStub);
+    await tester.pumpWidget(_app(screen));
+    _clipboard(tester, _validLink);
+
+    await tester.tap(find.text('Paste link'));
+    await _settle(tester);
+    expect(find.textContaining('iOS asks for permission next'), findsOneWidget);
+    expect(host.requests, isEmpty, reason: 'a connect sends the first LAN probe, which makes iOS ask');
+
+    await tester.pageBack();
+    await _settle(tester);
+    expect(await store.hosts(), isEmpty, reason: 'going back adds nothing');
+
+    await tester.tap(find.text('Paste link'));
+    await _settle(tester);
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(find.byKey(_hostScreenKey), findsOneWidget);
+    expect(host.requests.whereType<ConnectRequest>(), hasLength(1));
+
+    // With a host stored, iOS has asked already.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_app(screen));
+    _clipboard(tester, buildKeyLink('https://holebridge.app', _otherKey, _appKey));
+    await tester.tap(find.text('Paste link'));
+    await _settle(tester);
+    expect(find.textContaining('iOS asks for permission next'), findsNothing);
+    expect(await store.hosts(), hasLength(2));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('with no hosts, the app starts on AddHostScreen', (tester) async {
     final host = _answeringEngine();
     final store = HostStore(_MemoryBackend());
@@ -305,6 +339,50 @@ void main() {
 
     expect(host.requestsOf<ConnectRequest>(), hasLength(1));
     expect(await store.hosts(), hasLength(1));
+  });
+
+  testWidgets("a TV's code, scanned twice or pasted, goes to the send screen and adds no host", (tester) async {
+    final link = 'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.40123.192.0.2.10';
+    final host = _answeringEngine();
+    final store = HostStore(_MemoryBackend());
+    final controller = await _started(host, store);
+    final opened = <String>[];
+    void Function(String code)? readCode;
+    await tester.pumpWidget(
+      _app(
+        AddHostScreen(
+          controller: controller,
+          store: store,
+          hostScreenBuilder: _hostScreenStub,
+          scannerBuilder: (_, onCode) {
+            readCode = onCode;
+            return const SizedBox.shrink();
+          },
+          onHandoffLink: opened.add,
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Scan QR'));
+    await _settle(tester);
+    readCode!(link);
+    readCode!(link);
+    await _settle(tester);
+    expect(opened, [link]);
+    expect(find.text('Scan QR'), findsOneWidget, reason: 'the camera is closed');
+
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.getData' ? {'text': link} : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.text('Paste link'));
+    await _settle(tester);
+    expect(opened, [link, link]);
+    expect(find.textContaining('HB-KEY-INVALID'), findsNothing);
+    expect(await store.hosts(), isEmpty);
   });
 
   testWidgets('with a stored host, the app opens on the first host screen', (tester) async {

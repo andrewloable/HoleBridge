@@ -22,7 +22,7 @@
 // is null once a search finds a route; a failed re-evaluation while a route is live sets it, and the route stays.
 //
 // Decisions (HoleBridge-hb5.3.2; the owner may revise them):
-// - A search tries the LAN first, then the DHT. A LAN dial that fails, other than with a version mismatch, goes on to
+// - A search tries the LAN first, then the DHT. A LAN dial that fails, other than with a final error, goes on to
 //   the DHT. A LAN probe that rejects counts as no LAN host.
 // - A live 'direct' or 'relay' session is kept when an address change finds no LAN host: a fresh DHT dial would
 //   replace a healthy session for nothing. A live 'lan' session that finds no LAN host is replaced by a DHT session
@@ -35,8 +35,8 @@
 // - A drop reports 'looking' at once and reconnects after a delay: 1 s doubling to 30 s, each delay a random whole
 //   number of ms in [nominal / 2, nominal] (docs/architecture.md says "with jitter" and gives no range). A route that
 //   comes up resets the backoff. A search already running after a drop is not joined by a second one.
-// - HB-VERSION-MISMATCH is not retried by a timer: waiting does not change the protocol version. An address change still
-//   starts a fresh search.
+// - A final error (isFinal: another protocol version, another identity, a PIN) is not retried by a timer: only the user or
+//   the host's owner can change it. An address change still starts a fresh search.
 // - A dial's own 60 s timeout and the manager's 60 s limit are one failure: the search is over, 'unreachable' follows,
 //   and the retry is 30 s later. The dial's late rejection starts no backoff.
 // - close() ends the manager for good. Its contract is stated above close().
@@ -49,12 +49,18 @@ const EventEmitter = require('bare-events')
 const LOOKUP_LIMIT = 60 * 1000 // a search gives up after 60 s (spec/ipc.md)
 const RETRY_AFTER = 30 * 1000 // after 'unreachable' on a first connect, a new search starts 30 s later
 const POLL_INTERVAL = 5 * 1000 // local addresses are polled every 5 s
+const FINAL = ['HB-VERSION-MISMATCH', 'HB-IDENTITY-CHANGED', 'HB-PIN-REQUIRED', 'HB-PIN-WRONG']
 const FIRST_BACKOFF = 1000 // reconnect delays: 1 s doubling to 30 s
 const BACKOFF_CAP = 30 * 1000
 
 // hbError makes an error that carries an HB code and the reason, as lib/connect.js does.
 function hbError(code, reason) {
   return Object.assign(new Error(`${code}: ${reason}`), { name: 'HbError', code, reason })
+}
+
+// isFinal(error): the host answered, and searching again gives the same answer until somebody changes something.
+function isFinal(error) {
+  return Boolean(error) && FINAL.includes(error.code)
 }
 
 // asHbError: an HB error passes through; anything else is no answer from the host, as in lib/connect.js.
@@ -220,7 +226,7 @@ class RouteManager extends EventEmitter {
       const got = await this.#dial(attempt, () => this.#connectLan(lan))
       if (!this.#isActive(attempt)) return
       if (got.session) return this.#adopt(got.session, 'lan')
-      if (got.error.code === 'HB-VERSION-MISMATCH') return this.#failSearch(got.error)
+      if (isFinal(got.error)) return this.#failSearch(got.error)
       this.#lastError = got.error // the DHT is the next way in
     }
     if (this.#current && this.#currentRoute !== 'lan') return this.#keepCurrent()
@@ -274,7 +280,7 @@ class RouteManager extends EventEmitter {
     if (this.#current) return this.#publish(this.#currentRoute, this.#current)
     this.#publish('unreachable')
     this.#settleConnect(false, error)
-    if (error.code === 'HB-VERSION-MISMATCH') return
+    if (isFinal(error)) return
     this.#scheduleRetry(this.#reconnecting ? this.#nextDelay() : RETRY_AFTER)
   }
 
@@ -304,4 +310,4 @@ class RouteManager extends EventEmitter {
   }
 }
 
-module.exports = { RouteManager }
+module.exports = { RouteManager, isFinal }

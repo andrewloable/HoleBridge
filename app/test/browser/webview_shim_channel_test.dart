@@ -1,5 +1,5 @@
 // MethodChannelWebViewShim (lib/src/browser/webview_shim_channel.dart) over the "holebridge/webview" channel
-// (HoleBridge-hb5.8.37): probes and deleteProfile fail closed to false; setProfile and tap let errors through.
+// (HoleBridge-hb5.8.37): probes and deleteProfile fail closed to false; setProfile, tap and wheel let errors through.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:holebridge/src/browser/webview_shim_channel.dart';
@@ -69,6 +69,16 @@ void main() {
 
     mockChannel((_) => throw PlatformException(code: 'NO_SUCH_WEBVIEW'));
     await expectLater(shim.tap(42, 25.0, 50.0), throwsA(isA<PlatformException>()));
+  });
+
+  test('D4b: wheel sends the id, position and distance, and an error comes through', () async {
+    final calls = mockChannel((_) => null);
+    await shim.wheel(42, 25.0, 50.0, -30.0);
+    expect(calls.single.method, 'wheel');
+    expect(calls.single.arguments, {'id': 42, 'x': 25.0, 'y': 50.0, 'dy': -30.0});
+
+    mockChannel((_) => throw PlatformException(code: 'NO_SUCH_WEBVIEW'));
+    await expectLater(shim.wheel(42, 25.0, 50.0, -30.0), throwsA(isA<PlatformException>()));
   });
 
   test('D5: deleteProfile sends the name and answers the bool', () async {

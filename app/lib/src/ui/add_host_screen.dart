@@ -2,18 +2,21 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
 import '../engine/ipc_codec.dart' show IpcDesync;
 import '../errors.g.dart';
+import '../links/incoming_links.dart';
 import '../links/links.dart';
 import '../store/host_store.dart';
 import 'error_view.dart';
 import 'key_entry_field.dart';
+import 'local_network_screen.dart';
 
 /// Builds the camera view of Scan QR. [onCode] is called with the text of each code the camera reads.
-/// The app passes the mobile_scanner view; tests pass a fake.
+/// The app passes QrScannerView on Android and iOS; tests pass a fake.
 typedef ScannerBuilder = Widget Function(BuildContext context, void Function(String code) onCode);
 
 /// Adds a host: Scan QR, Paste link, Type key, and on Android TV Add from phone.
@@ -29,6 +32,9 @@ typedef ScannerBuilder = Widget Function(BuildContext context, void Function(Str
 /// screen then asks "Add the host from this link?" and adds it, as Paste link does, only when Add host on
 /// that card is tapped: any web page or message can open a link. The key is not shown.
 ///
+/// [onHandoffLink] gets a TV's handoff link (/h) that was scanned or pasted here, to send that TV a host. Null
+/// treats such a link as not valid.
+///
 /// [onOpenSettings] runs when the Settings button in the app bar is pressed. Null hides the button.
 class AddHostScreen extends StatefulWidget {
   const AddHostScreen({
@@ -40,6 +46,7 @@ class AddHostScreen extends StatefulWidget {
     this.isTv = false,
     this.onAddFromPhone,
     this.initialLink,
+    this.onHandoffLink,
     this.onOpenSettings,
   });
 
@@ -50,6 +57,7 @@ class AddHostScreen extends StatefulWidget {
   final bool isTv;
   final VoidCallback? onAddFromPhone;
   final String? initialLink;
+  final void Function(String link)? onHandoffLink;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -154,6 +162,7 @@ class _AddHostScreenState extends State<AddHostScreen> {
 
   Future<void> _pasteLink() => _run(() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (_handedOver(text)) return;
     final read = _keyLinkIn(text);
     final link = read.link;
     if (link == null) {
@@ -162,6 +171,14 @@ class _AddHostScreenState extends State<AddHostScreen> {
     }
     await _addKey(link);
   });
+
+  /// Gives [text] to [AddHostScreen.onHandoffLink] when it is a TV's handoff link, and says whether it did.
+  bool _handedOver(String text) {
+    final open = widget.onHandoffLink;
+    if (open == null || actionFor(text) is! SendHandoff) return false;
+    open(text);
+    return true;
+  }
 
   void _startScan() {
     setState(() {
@@ -182,6 +199,11 @@ class _AddHostScreenState extends State<AddHostScreen> {
   void _onScanned(String code) {
     if (_scanLocked || code == _lastScanned || !mounted) return;
     _lastScanned = code;
+    if (_handedOver(code)) {
+      _scanLocked = true;
+      setState(() => _scanning = false);
+      return;
+    }
     final read = _keyLinkIn(code);
     final link = read.link;
     if (link == null) {
@@ -191,6 +213,15 @@ class _AddHostScreenState extends State<AddHostScreen> {
     _scanLocked = true;
     setState(() => _scanning = false);
     unawaited(_run(() => _addKey(link)));
+  }
+
+  /// On iOS, before the first host: says why iOS asks for the local network next. False when the user went back, which
+  /// adds nothing. The first host always comes from a link: a typed key needs the application key of a stored host.
+  Future<bool> _localNetworkExplained() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS || (await widget.store.hosts()).isNotEmpty) return true;
+    if (!mounted) return false;
+    final route = MaterialPageRoute<bool>(builder: (_) => const LocalNetworkScreen());
+    return await Navigator.of(context).push(route) ?? false;
   }
 
   Future<void> _addTyped() => _run(() async {
@@ -215,6 +246,7 @@ class _AddHostScreenState extends State<AddHostScreen> {
   /// Saves the host of [link], or finds it when its key is saved already, connects it, and opens its
   /// screen.
   Future<void> _addKey(KeyLink link) async {
+    if (!await _localNetworkExplained()) return;
     final id = await _hostIdFor(link);
     await _engine(() => widget.controller.connect(id));
     _open(id);
@@ -225,21 +257,11 @@ class _AddHostScreenState extends State<AddHostScreen> {
       if (host.key == link.key) return host.id;
     }
     final added = await widget.store.addHost(
-      name: await _unusedName(),
+      name: unusedHostName(await widget.store.hosts()),
       key: link.key,
       appKey: link.appKey,
     );
     return added.id;
-  }
-
-  /// The first of "Host", "Host 2", "Host 3", ... that no stored host has.
-  Future<String> _unusedName() async {
-    final taken = {for (final host in await widget.store.hosts()) host.name};
-    var name = 'Host';
-    for (var n = 2; taken.contains(name); n++) {
-      name = 'Host $n';
-    }
-    return name;
   }
 
   void _open(String hostId) {
@@ -308,8 +330,10 @@ class _AddHostScreenState extends State<AddHostScreen> {
             ),
             const SizedBox(height: 16),
           ],
-          const Text(
-            'Add a host by scanning its code, opening its link, or typing its 9-symbol key.',
+          Text(
+            scanner == null
+                ? 'Add a host by opening its link, or typing its 9-symbol key.'
+                : 'Add a host by scanning its code, opening its link, or typing its 9-symbol key.',
           ),
           const SizedBox(height: 16),
           Wrap(

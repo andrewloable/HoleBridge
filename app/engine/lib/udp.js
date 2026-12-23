@@ -1,7 +1,8 @@
 // UDP services on the app engine (docs/architecture.md, "UDP services" and "Limits"; the unordered-datagram
 // measurements in docs/spike-m1.md). Each udp service gets one local UDP socket on 127.0.0.1. Each source address
-// that sends to it is a flow, with an id the app chooses. The first datagram of a flow goes in a flow message (9);
-// later ones go as unordered datagrams, or as datagram messages (10) when the session has no unordered path. Replies
+// that sends to it is a flow, with an id the app chooses. The first datagram of a flow goes in a flow message (9), and so
+// does the next one after ANNOUNCE_MS with neither a flow message nor a reply, because the host may have forgotten the
+// flow by then; the others go as unordered datagrams, or as datagram messages (10) when the session has no unordered path. Replies
 // go back to the flow's source. A flow closes after idleMs with no datagram either way and is never resumed.
 //
 // new UdpServices({ session, bind, maxDatagram, maxFlows, idleMs, clock, log, createSocket }) takes:
@@ -19,7 +20,8 @@
 // - maxFlows: the most flows the session holds across all its udp services, default 256 (docs/architecture.md,
 //   "Limits"). The datagram of a new source beyond that is dropped and nothing is sent.
 // - idleMs: a flow closes this long after its last datagram either way, default 60 s.
-// - clock: { setTimeout(fn, ms), clearTimeout(id) }. The idle rule runs through it.
+// - clock: { setTimeout(fn, ms), clearTimeout(id) }. The idle rule runs through it. now() is the time in ms, default
+//   Date.now.
 // - bytes: { in, out }, owned by the caller, that the payload of the flows is added to: out for each datagram handed to
 //   the session, in for each reply handed to a local socket. Dropped datagrams are not counted. Default: a new object.
 // - log: a logger as lib/log.js makes it. HB-UDP-TOO-LARGE is written with log.warn(msg, { code, flow }); the payload
@@ -42,6 +44,11 @@ const { FLAG } = require('./protocol.js')
 // QUEUE_BYTES is the queue of datagrams the ordered channel has not taken yet, on a session without unordered
 // datagrams. It holds 256 KiB of payload; a datagram that does not fit is dropped.
 const QUEUE_BYTES = 256 * 1024
+
+// ANNOUNCE_MS is how long the app takes a flow message it sent, or a reply it got, as proof that the host has the flow.
+// The host forgets a flow after its own idle time, which the app does not know, or after datagrams that were lost. A flow
+// message for a flow the host still has counts there as a plain datagram.
+const ANNOUNCE_MS = 5000
 
 // MAX_FLOWS is the most flows a session holds across all its udp services (docs/architecture.md, "Limits").
 const MAX_FLOWS = 256
@@ -71,6 +78,7 @@ class UdpServices {
   #maxDatagram
   #idleMs
   #clock
+  #now
   #log
   #createSocket
   #bytes
@@ -90,6 +98,7 @@ class UdpServices {
     maxFlows = MAX_FLOWS,
     idleMs = 60_000,
     clock,
+    now = Date.now,
     log,
     createSocket = defaultSocketFactory,
     bytes = { in: 0, out: 0 }
@@ -100,6 +109,7 @@ class UdpServices {
     this.#maxFlows = maxFlows
     this.#idleMs = idleMs
     this.#clock = clock
+    this.#now = now
     this.#log = log
     this.#createSocket = createSocket
     this.#bytes = bytes
@@ -177,8 +187,8 @@ class UdpServices {
   }
 
   // onSocket takes a datagram from a local source. A new source opens its flow, unless the session already holds
-  // maxFlows flows: then the datagram is dropped before any state is made for it. The datagram is then sent: the
-  // first one in a flow message, and the rest unordered or as message 10. One over the limit is dropped and does not
+  // maxFlows flows: then the datagram is dropped before any state is made for it. The datagram is then sent: in a flow
+  // message when it is the first one or the host may have forgotten the flow (ANNOUNCE_MS), else unordered or as message 10. One over the limit is dropped and does not
   // restart the idle time, as the host never sees it.
   #onSocket(svc, payload, from) {
     if (this.#closed) return
@@ -198,6 +208,7 @@ class UdpServices {
         key,
         source: { host: from.host, port: from.port },
         opened: false,
+        provenAt: 0,
         logged: false,
         timer: null
       }
@@ -210,8 +221,10 @@ class UdpServices {
       return
     }
     this.#touch(flow)
-    if (!flow.opened) {
+    // Math.abs: a wall clock that is set back must not stop the announcements.
+    if (!flow.opened || Math.abs(this.#now() - flow.provenAt) >= ANNOUNCE_MS) {
       flow.opened = true
+      flow.provenAt = this.#now()
       this.#session.sendFlow({ flow: flow.id, service: svc.name, payload })
       this.#bytes.out += payload.length
     } else if (this.#unordered()) {
@@ -229,6 +242,7 @@ class UdpServices {
     const flow = this.#flows.get(id)
     if (this.#closed || flow === undefined || !flow.opened) return
     this.#touch(flow)
+    flow.provenAt = this.#now()
     if (payload.length > this.#maxDatagram) {
       this.#tooLarge(flow)
       return

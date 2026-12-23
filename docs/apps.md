@@ -41,9 +41,17 @@ the other app may wait a moment on its first connection while HoleBridge finds t
 
 ## Desktop (macOS, Windows, Linux)
 
+Install the app from the release's files:
+
+- **macOS** (Apple silicon): open the `.dmg` and drag HoleBridge to Applications.
+- **Windows** (x64): run the `.msi`. It is not signed yet, so Windows warns first: choose **More info**, then
+  **Run anyway**.
+- **Linux** (x64, Debian and Ubuntu): `sudo apt install ./holebridge-app-<version>-linux-amd64.deb`. The app
+  keeps host keys in the desktop's password store (GNOME Keyring or KWallet) and does not start without one.
+
 The HoleBridge app must be running for its local ports to answer. It keeps them open while its window is
-in the background. (A tray icon that keeps it running with the window closed is planned, see
-[cli.md, the app](cli.md#the-app).) Quitting the app closes the addresses.
+in the background, and after you close the window: HoleBridge then stays in the tray, or in the menu bar on a
+Mac ([cli.md, the app](cli.md#the-app)). **Quit** in the tray closes the addresses.
 
 Examples:
 
@@ -76,7 +84,8 @@ With VPN mode on:
 
 - Every app on the phone reaches each service by its name, `jellyfin.living-room.internal`, even with
   HoleBridge closed. Any port on that name reaches the service.
-- **Use the native app** and **Copy address** copy the name, and **Open** loads the service by name.
+- **Use the native app** and **Copy address** copy the name. **Open** still shows the service in HoleBridge's
+  own browser, which does not need the name.
 - Only these names go through HoleBridge. All other traffic leaves the phone as usual, and nothing is sent
   while no app uses a service.
 - VPN mode takes the phone's one VPN slot: another VPN app cannot run at the same time.

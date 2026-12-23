@@ -953,11 +953,11 @@ func loadedHostKey(t *testing.T, dir string) string {
 	return cfg.Key
 }
 
-// TestFlow_CLICommandsLogNoSecret: the holebridge command lines key, app-key, service, status, relay --new-key and relay
+// TestFlow_CLICommandsLogNoSecret: the holebridge command lines key, key add, app-key, service, status, relay --new-key and relay
 // check run in process on one config directory, with --log-level debug. Keys are set, shown and rotated, bad keys are
 // refused, services are added and removed, and a relay (internal/relay) that the relay key file names is checked by
 // relay check. Every line the commands print on stderr, and every line on stdout that is not one of the lines a command
-// prints on purpose (the key and its link, the app key, the relay key), holds no secret of the flow.
+// prints on purpose (the key and its link, the app key, a new PIN, the relay key), holds no secret of the flow.
 func TestFlow_CLICommandsLogNoSecret(t *testing.T) {
 	tn := hyperdht.NewTestnet(t, 10)
 	hostKey, appKey, _ := vectorKeys(t)
@@ -1003,7 +1003,18 @@ func TestFlow_CLICommandsLogNoSecret(t *testing.T) {
 	if list := f.expect(0, "service", "ls"); !strings.Contains(list.out, "dns") {
 		t.Fatalf("service ls does not list the dns service")
 	}
+	f.expect(0, "key", "--pin")
+	f.expect(0, "key", "add", "friends", "--services", "echo", "--pin")
 	f.expect(0, "service", "rm", "dns")
+	pinned, err := config.Load(f.dir)
+	if err != nil {
+		t.Fatalf("load host.json: %v", err)
+	}
+	friends := pinned.Keys["friends"]
+	identity, err := config.LoadIdentity(f.dir)
+	if err != nil {
+		t.Fatalf("load identity.key: %v", err)
+	}
 	f.expect(1, "status") // no host runs in this directory
 
 	f.expect(0, "relay", "--new-key")
@@ -1054,9 +1065,22 @@ func TestFlow_CLICommandsLogNoSecret(t *testing.T) {
 		}
 	}
 
+	friendsApp, err := keys.ParseAppKey(friends.AppKey)
+	if err != nil {
+		t.Fatalf("the scoped key's application key does not parse")
+	}
+	secrets = append(secrets, keyMaterial(t, friends.Key, friendsApp)...)
+	secrets = append(secrets, Bytes("identity seed", identity.Seed()))
+	pinLines := []string{}
+	for _, pin := range []string{pinned.PIN, friends.PIN} {
+		shown := pin[:4] + " " + pin[4:]
+		secrets = append(secrets, Text("PIN", pin), Text("PIN as printed", shown))
+		pinLines = append(pinLines, "PIN: "+shown)
+	}
+
 	// The lines a command prints on purpose are removed by exact match, so that a secret added to one of them is still
 	// scanned. The key and its link are printed for every host key and application key the flow had.
-	var designed []string
+	designed := append(pinLines, "Key: "+keys.Format(friends.Key), links.KeyLink(links.DefaultBase, friends.Key, friendsApp))
 	for _, hk := range hostKeys {
 		designed = append(designed, "Key: "+keys.Format(hk))
 		for _, ak := range appKeys {

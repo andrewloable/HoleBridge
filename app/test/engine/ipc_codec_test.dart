@@ -96,6 +96,8 @@ IpcMessage _fromVector(Map<String, dynamic> v) {
         lan: _lan(value['lan']),
         ports: _ports(value['ports']),
         bind: value['bind'] as String,
+        identity: value['identity'] as String,
+        pin: value['pin'] as String,
       );
     case 2:
       return CloseRequest(id: id, host: value['host'] as String);
@@ -185,6 +187,18 @@ IpcMessage _fromVector(Map<String, dynamic> v) {
         port: value['port'] as int,
         discoveryPort: value['discoveryPort'] as int,
       );
+    case 110:
+      return IdentityEvent(
+        host: value['host'] as String,
+        identity: value['identity'] as String,
+        trusted: value['trusted'] as bool,
+      );
+    case 111:
+      return PinEvent(
+        host: value['host'] as String,
+        wrong: value['wrong'] as bool,
+        wait: value['wait'] as int,
+      );
   }
   throw ArgumentError('no message for type ${v['type']} in vector ${v['name']}');
 }
@@ -227,6 +241,8 @@ Map<String, dynamic> _valueOf(IpcMessage m) {
         },
         'ports': _portsJson(r.ports),
         'bind': r.bind,
+        'identity': r.identity,
+        'pin': r.pin,
       };
     case CloseRequest r:
       return {'host': r.host};
@@ -289,6 +305,10 @@ Map<String, dynamic> _valueOf(IpcMessage m) {
         'port': r.port,
         'discoveryPort': r.discoveryPort,
       };
+    case IdentityEvent r:
+      return {'host': r.host, 'identity': r.identity, 'trusted': r.trusted};
+    case PinEvent r:
+      return {'host': r.host, 'wrong': r.wrong, 'wait': r.wait};
     default:
       throw ArgumentError('no vector shape for ${m.runtimeType}');
   }

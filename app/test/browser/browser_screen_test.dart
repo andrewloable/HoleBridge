@@ -202,7 +202,7 @@ class _CursorWebView implements BrowserWebView, CursorController {
   Future<void> tap(Offset position) async => taps.add(position);
 
   @override
-  Future<void> scroll(double dy) async => scrolls.add(dy);
+  Future<void> scroll(double dy, Offset position) async => scrolls.add(dy);
 }
 
 /// Pumps the screen for [service] in [mode], with the fakes in [recorder] and [profiles].

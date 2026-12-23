@@ -20,9 +20,19 @@
       "key": "0123ABCDE",
       "appKey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
       "link": "https://holebridge.app/k#0123ABCDE.ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "key": "7KQM4X9TR2WD8HPA3F",
+      "appKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "link": "https://holebridge.app/k#7KQM4X9TR2WD8HPA3F.000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
     }
   ],
   "parse": [
+    {
+      "link": "https://holebridge.app/k#7kq-m4x-9tr-2wd-8hp-a3f.000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "expectKey": "7KQM4X9TR2WD8HPA3F",
+      "expectAppKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
     {
       "link": "https://holebridge.app/k#7kqm4x9tr.000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "expectKey": "7KQM4X9TR",

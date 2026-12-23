@@ -18,6 +18,7 @@ const (
 // Session is one live session as Sessions reports it: the route it runs on, its open streams and UDP flows, and
 // the bytes it carried each way. It holds no key and no target address.
 type Session struct {
+	Key      string // the name of the key it came in on: config.MainKey, or a scoped key's name
 	Route    string // routeLAN, routeDirect or routeRelay
 	Streams  int    // streams open now
 	Flows    int    // UDP flows open now
@@ -88,7 +89,7 @@ func moveLocked(sm *streamMeter, l *link) {
 	sm.cur.Store(&l.meter)
 }
 
-// Sessions returns the live sessions of the host, one per connection. The list is sorted by route and then by the
+// Sessions returns the live sessions of the host, one per connection. The list is sorted by key name, route and the
 // bytes each way, so the same state always gives the same list.
 func (h *Host) Sessions() []Session {
 	links := h.liveLinks()
@@ -98,6 +99,9 @@ func (h *Host) Sessions() []Session {
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
 		if a.Route != b.Route {
 			return a.Route < b.Route
 		}
@@ -114,6 +118,7 @@ func (h *Host) Sessions() []Session {
 // reported with the counts it had at each read.
 func (l *link) session() Session {
 	s := Session{
+		Key:      l.ep.name,
 		Route:    l.routeName,
 		Streams:  int(l.meter.streams.Load()),
 		BytesIn:  l.meter.in.Load(),

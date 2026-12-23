@@ -288,6 +288,25 @@ func TestUdp_HundredDatagramsLAN(t *testing.T) {
 	udpRoundTrips(t, engine, servicePort(t, reply, udpService))
 }
 
+// TestUdp_FlowSurvivesAShorterHostIdle: the host forgets a flow after the service's idle time of 1 s, which the engine
+// does not know. A datagram after 7 s of quiet, on the same local socket, still reaches the target and comes back at the
+// first send: the engine announces the flow again (app/engine/lib/udp.js, ANNOUNCE_MS).
+func TestUdp_FlowSurvivesAShorterHostIdle(t *testing.T) {
+	bootstrap := StartTestnet(t)
+	appKey, hostKey := harnessKeys(t)
+	target := startUDPTarget(t)
+	services := udpServices(target.port)
+	services[udpService].(map[string]any)["idle"] = "1s"
+	startInProcessHost(t, bootstrap, appKey, hostKey, services, nil, nil, nil)
+	engine := StartEngine(t, bootstrap)
+	port := servicePort(t, udpConnect(t, engine, hostKey, appKey, nil, "direct"), udpService)
+	udpSendUntil(t, engine, port, []byte("before"), sameBytes([]byte("before")))
+	time.Sleep(7 * time.Second)
+	if again := udpSendUntil(t, engine, port, []byte("after"), sameBytes([]byte("after"))); again != 0 {
+		t.Fatalf("the datagram after the quiet spell needed %d more sends, want 0", again)
+	}
+}
+
 // TestUdp_OversizeDatagramDroppedOnBothSides: on the direct route, a datagram over udpMaxPayload is dropped on each side.
 // The app side: the engine drops a 1201-byte datagram from the app, so no reply comes back, the host receives none of its
 // bytes, the target never gets a datagram of that length, the engine's bytesOut does not move, and the engine logs

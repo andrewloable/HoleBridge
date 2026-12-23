@@ -150,7 +150,12 @@ shell am start -n "$pkg/.MainActivity" >/dev/null
 applog() { "$adb" -s "$serial" logcat -d -s flutter:I; }
 say "the test app is running"
 
-wait_for 240 "VPN mode turning on in the app" sh -c "'$adb' -s $serial logcat -d -s flutter:I | grep -q 'HB_VPN_E2E READY'"
+wait_for 240 "VPN mode turning on in the app" sh -c \
+  "'$adb' -s $serial logcat -d -s flutter:I | grep -qE 'HB_VPN_E2E READY|Some tests failed'"
+if ! applog | grep -q 'HB_VPN_E2E READY'; then
+  applog | tail -n 40
+  die "the test failed before VPN mode was on"
+fi
 dir="$(applog | sed -nE 's/.*HB_VPN_E2E READY ([^ ]+).*/\1/p' | head -n 1 | tr -d '\r')"
 shell input keyevent KEYCODE_HOME
 sleep 3
@@ -160,6 +165,8 @@ page="$(shell "printf 'GET / HTTP/1.0\r\nHost: web.host.internal\r\n\r\n' | nc -
 named="$(shell ping -c 1 -W 2 web.host.internal 2>&1 | head -n 1 | tr -d '\r' || true)"
 other="$(shell ping -c 1 -W 2 example.com 2>&1 | head -n 1 | tr -d '\r' || true)"
 shell run-as "$pkg" touch "$dir/done"
+# The test can only finish in the foreground: a backgrounded app draws no frames.
+shell am start -n "$pkg/.MainActivity" >/dev/null 2>&1
 wait_for 60 "the test finishing" sh -c "'$adb' -s $serial logcat -d -s flutter:I | grep -qE 'All tests passed|Some tests failed'"
 
 failed=0

@@ -18,7 +18,7 @@ const docsURL = "https://holebridge.app/errors"
 // helpCommands are the commands of docs/cli.md#commands, as --help must list them.
 var helpCommands = []string{
 	"share", "host", "service add", "service rm", "service ls",
-	"key", "app-key", "relay", "relay check", "status",
+	"key", "app-key", "status",
 	"service-install", "service-uninstall",
 }
 
@@ -81,16 +81,11 @@ func TestHelpListsEveryCommandAndExitsZero(t *testing.T) {
 	}
 }
 
-// Edge case: the help text shows --bootstrap on relay and on relay check, as docs/cli.md does.
-func TestHelpShowsBootstrapOnRelayCommands(t *testing.T) {
+// The relay is not part of the first release (docs/decisions.md, D42): the help does not offer it.
+func TestHelpDoesNotOfferTheRelay(t *testing.T) {
 	_, stdout, _ := run("--help")
-	for _, want := range []string{
-		"holebridge relay [--new-key | --bootstrap <host:port,...>]",
-		"holebridge relay check <relay-key-file> [--bootstrap <host:port,...>]",
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("help does not show %q; stdout:\n%s", want, stdout)
-		}
+	if strings.Contains(strings.ToLower(stdout), "relay") {
+		t.Errorf("help names the relay; stdout:\n%s", stdout)
 	}
 }
 

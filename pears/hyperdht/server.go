@@ -33,6 +33,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/blake2b"
@@ -407,6 +408,9 @@ func (s *Server) admit(kp noise.KeyPair, msg []byte, from *net.UDPAddr, direct b
 			holepunchID = s.reserveHolepunch()
 			holepunch = &HolepunchInfo{ID: holepunchID, Relays: s.relayList()}
 		}
+		if !forced && !punched {
+			addresses4 = append(addresses4, s.d.lanAddresses()...)
+		}
 	}
 	payload, err := EncodeNoisePayload(NoisePayload{
 		Error:        code,
@@ -425,6 +429,7 @@ func (s *Server) admit(kp noise.KeyPair, msg []byte, from *net.UDPAddr, direct b
 		return fail()
 	}
 	if st != nil {
+		var up *directUpgrade
 		_, _, hash, _ := hs.Result()
 		keys := keysOf(hs)
 		if advertise {
@@ -438,6 +443,7 @@ func (s *Server) admit(kp noise.KeyPair, msg []byte, from *net.UDPAddr, direct b
 			// holepunch: false: a probe finds no puncher and is aborted, and the stream is claimed only by its relay pairing.
 			if !forced || punched {
 				s.setupHolepuncher(slot, &p, st, keys, cl)
+				up = slot.up
 			}
 			if punched {
 				return out
@@ -452,9 +458,9 @@ func (s *Server) admit(kp noise.KeyPair, msg []byte, from *net.UDPAddr, direct b
 		// client offered as responder.
 		switch {
 		case offer != nil:
-			go s.serveRelayed(st, cl, *offer, true, keys)
+			go s.serveRelayed(st, cl, *offer, true, keys, up)
 		case p.RelayThrough != nil:
-			go s.serveRelayed(st, cl, offerOf(p.RelayThrough), false, keys)
+			go s.serveRelayed(st, cl, offerOf(p.RelayThrough), false, keys, up)
 		}
 	}
 	return out
@@ -509,7 +515,8 @@ type holepunchSlot struct {
 	round      uint64
 	p          *holepuncher
 	sampled    chan struct{}
-	relayToken bool // the handshake's reply offered a relay: a punch that must wait is answered with TRY_LATER, not an abort
+	up         *directUpgrade // moves the stream off its relay once the punch lands; nil without a puncher
+	relayToken bool           // the handshake's reply offered a relay: a punch that must wait is answered with TRY_LATER, not an abort
 }
 
 // keepHolepunch keeps the holepunch slot of an admitted handshake under id, for handshakeClearWait, as upstream
@@ -549,14 +556,26 @@ func (s *Server) keepHolepunchWith(id uint64, secret [32]byte, relayToken bool, 
 // answers the client's probes and punches toward the addresses the client names. Its NAT samples are pings to a
 // few nodes, taken in the background; answerHolepunch waits for them. The puncher also claims the stream (upstream's
 // onsocket on the puncher's onconnect): a holepunch datagram from an address the client named connects the stream to
-// that address, on the socket it arrived on, and the secret stream runs over it. It is not called for a forced server
+// that address, on the socket it arrived on, and the secret stream runs over it. The first UDX packet of the stream
+// from such an address does the same (upstream's raw stream firewall): the client's holepunch datagram is lost when it
+// arrives before ours has opened our NAT, and a client that has heard us sends stream packets only. It is not called for a forced server
 // (dht.forceRelay without dht.forcePunch): that server runs no puncher, so the stream is claimed only by its relay.
 func (s *Server) setupHolepuncher(slot *holepunchSlot, p *NoisePayload, st *udx.Stream, keys secretstream.Keys, cl *streamClaim) {
 	cfg := punchConfig{Pool: s.d.punchPool(), RemoteFirewall: p.Firewall, Gate: s.d.gate(), Sample: s.d.sampleSocket}
+	var claimed atomic.Bool // the puncher has claimed the stream
+	up := &directUpgrade{st: st, node: s.d.node.Socket(), remoteID: uint32(p.UDX.ID), moved: func() {
+		s.mu.Lock()
+		hp := slot.p
+		s.mu.Unlock()
+		hp.destroy()
+	}}
+	slot.up = up
 	cfg.OnPunchFrom = func(sock punchSocket, from *net.UDPAddr) {
 		if !cl.take() {
+			up.heard(birthdayOf(sock), from) // a relay carries the stream: follow the client to the direct path
 			return
 		}
+		claimed.Store(true)
 		conn, err := punchedConn(st, birthdayOf(sock), uint32(p.UDX.ID), from)
 		if err != nil {
 			st.Destroy()
@@ -576,6 +595,28 @@ func (s *Server) setupHolepuncher(slot *holepunchSlot, p *NoisePayload, st *udx.
 	slot.p = hp
 	slot.sampled = sampled
 	s.mu.Unlock()
+	relayed := slot.relayToken || p.RelayThrough != nil
+	hp.meetLocal(p.Addresses4...)
+	node := s.d.punchSocket()
+	st.SetFirewall(func(from *net.UDPAddr) bool {
+		if from == nil || from.Port < 1 || from.Port > 65535 {
+			return false
+		}
+		if !relayed {
+			// A client behind the same router can reach a private address of ours (lanAddresses) without a punch. It may come
+			// from an address it did not name, through a router of its own. Upstream lets any address in here.
+			hp.meetLocal(addressOf(from))
+		}
+		hp.onPunchMessage(node, from)
+		// a relay's packets can arrive just before its pairing connects the stream, so they are let through
+		return claimed.Load() || relayed
+	})
+	// Our punch can reach the client when its own is lost. It then moves the stream, and its packets are the only sign.
+	st.WatchStrays(func(from *net.UDPAddr) {
+		if hp.names(from) {
+			up.heard(nil, from)
+		}
+	})
 	go func() {
 		defer close(sampled)
 		s.d.sampleNATFromPings(s.ctx, hp, s.d.observers())
@@ -692,9 +733,7 @@ func (s *Server) answerWithPuncher(slot *holepunchSlot, p *holepuncher, sampled 
 	// Fast open: a consistent NAT whose address the client names as its session target punches back at once, so the
 	// client's punch is not the first datagram on the path (upstream _onpeerholepunch, fast mode).
 	if coerceFirewall(p.natFirewall()) == firewallConsistent && remote.RemoteAddress != nil && namesAddress(p.natAddresses(), *remote.RemoteAddress) {
-		if sock := p.probeSocket(); sock != nil {
-			sendHolepunch(sock, addressOf(peer), false) // never fails
-		}
+		p.punchBack(addressOf(peer))
 	}
 	if remote.Punching {
 		if remoteF, localF, _ := p.firewalls(); (remoteF >= firewallRandom || localF >= firewallRandom) && !p.gate.ready(time.Now()) {
@@ -809,7 +848,7 @@ func (s *Server) isRelayLocked(addr *net.UDPAddr) bool {
 // unless a path claims it first. A pairing that took the claim and then failed (errClaimHeld) holds st, and no other path
 // can serve it now, so st is ended here at once. Upstream also ends a stream whose relay failed (maybeDestroyRelayHandshake
 // in lib/server.js), but only after its relay recovery wait when a puncher is still there.
-func (s *Server) serveRelayed(st *udx.Stream, cl *streamClaim, r relayOffer, initiator bool, keys secretstream.Keys) {
+func (s *Server) serveRelayed(st *udx.Stream, cl *streamClaim, r relayOffer, initiator bool, keys secretstream.Keys, up *directUpgrade) {
 	rs, _, err := s.d.pairRelay(s.ctx, cl, st, r, initiator)
 	if errors.Is(err, errClaimHeld) {
 		st.Destroy()
@@ -819,6 +858,9 @@ func (s *Server) serveRelayed(st *udx.Stream, cl *streamClaim, r relayOffer, ini
 		return
 	}
 	// pairRelay returns only once it has taken the stream's claim, so this stream is the one that won it.
+	if r, ok := rs.(*relayedStream); ok && up != nil {
+		up.paired(r)
+	}
 	s.serve(rs, keys, true)
 }
 

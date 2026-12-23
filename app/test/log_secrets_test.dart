@@ -61,6 +61,8 @@ const _unfoundKey = 'HJKMNPQRS';
 // Service names and addresses are redacted from diagnostics (docs/security.md), so they stay out of the
 // log as well.
 const _serviceName = 'photo-library';
+// The PIN of the host's key, as the user is told it and as it is kept.
+const _pin = '48219037';
 const _lanAddress = '192.168.1.20';
 const _natAddress = '203.0.113.7';
 // A unique marker for the free text the engine sends: error details, reject reasons and a crash detail.
@@ -118,6 +120,7 @@ final Map<String, String> _secrets = {
   ..._appKeyForms('the application key', _appKey),
   'the service name': _serviceName,
   'the LAN address': _lanAddress,
+  'the PIN': _pin,
   'the NAT public address': _natAddress,
 };
 
@@ -327,8 +330,11 @@ void main() {
         // The services carry the origin, so an empty capture below means none was printed.
         expect(controller.view(home.id).services.single.origins, [_originUrl]);
 
-        // Reconnect: close the host, then connect it again with the store as it is now.
-        await controller.reconnect(home.id);
+        // The host wants a PIN. The one typed is saved, and the host is closed and connected again with it.
+        host.deliver(encode(const PinEvent(host: _hostName, wrong: false, wait: 0)));
+        await pumpEventQueue();
+        await controller.submitPin(home.id, _pin);
+        expect(host.requestsOf<ConnectRequest>().last.pin, _pin);
 
         // Add a host by its typed key. The engine answers the first try.
         expect(await controller.addTypedKey(_typedKey), isNotNull);
@@ -496,6 +502,7 @@ void main() {
                 store: store,
                 vpn: _NoVpnMode(),
                 onOpenDiagnostics: () {},
+                showRelay: true,
               ),
             ),
           );
@@ -882,6 +889,7 @@ Future<void> _copyAndReport(WidgetTester tester) async {
   await tester.runAsync(() async {
     final home = await store.addHost(name: _hostName, key: _hostKey, appKey: _appKey);
     await store.saveRelayKey(_relayKey);
+    await store.saveKeyPin(home.id, _pin);
     await controller.start();
     await controller.connect(home.id);
     host.deliver(encode(RouteEvent(host: _hostName, route: 'direct')));

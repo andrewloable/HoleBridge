@@ -2,11 +2,14 @@
 // address (docs/cli.md#the-app).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../engine/ipc_codec.dart' show IpcDesync;
+import '../keys/fingerprint.dart';
 import '../store/host_store.dart';
+import 'access_cards.dart';
 import 'service_tile.dart';
 
 /// Shows one host (docs/cli.md#the-app).
@@ -14,6 +17,9 @@ import 'service_tile.dart';
 /// The route badge shows LAN, Direct or Relay for the route the controller reports; Looking for host...
 /// while the route is looking; and Can't reach host, with the host's error code, only when the route is
 /// unreachable. The services are tiles, one per service, built from the controller's view of the host.
+///
+/// A server with another identity than the pinned one, and a host that wants a PIN, each ask in a card above the services
+/// (access_cards.dart). The pinned identity is shown below them, for comparing with `holebridge key`.
 ///
 /// Opening the screen connects the host (AppController.connect). The screen follows [controller]. A port
 /// set by hand on a tile is saved with [store] (HostStore.savePort), and the screen then reconnects the
@@ -24,6 +30,7 @@ class HostScreen extends StatefulWidget {
     required this.store,
     required this.hostId,
     this.vpnMode = false,
+    this.onOpenHosts,
     this.onOpenSettings,
     this.onOpenService,
     super.key,
@@ -41,6 +48,9 @@ class HostScreen extends StatefulWidget {
   /// Whether VPN mode is on. Copy address then copies the service's name instead of `127.0.0.1:<port>`.
   final bool vpnMode;
 
+  /// Runs when the Hosts button in the app bar is pressed. Null hides the button.
+  final VoidCallback? onOpenHosts;
+
   /// Runs when the Settings button in the app bar is pressed. Null hides the button.
   final VoidCallback? onOpenSettings;
 
@@ -56,26 +66,13 @@ class HostScreen extends StatefulWidget {
 const _engineNotice = 'The app engine did not answer. Try again.';
 
 class _HostScreenState extends State<HostScreen> {
-  /// The host's name in the app, or empty until the store has been read.
-  String _name = '';
-
   /// Whether the engine did not answer the last connect or reconnect, so the screen says so.
   bool _engineDown = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadName());
     unawaited(_engine(() => widget.controller.connect(widget.hostId)));
-  }
-
-  Future<void> _loadName() async {
-    for (final host in await widget.store.hosts()) {
-      if (host.id == widget.hostId) {
-        if (mounted) setState(() => _name = host.name);
-        return;
-      }
-    }
   }
 
   /// Runs one engine call of the screen. A call that throws StateError (the engine is not running),
@@ -107,11 +104,18 @@ class _HostScreenState extends State<HostScreen> {
       listenable: widget.controller,
       builder: (context, _) {
         final view = widget.controller.view(widget.hostId);
+        final name = widget.controller.hosts.where((host) => host.id == widget.hostId).firstOrNull?.name ?? '';
         final onOpenService = widget.onOpenService;
         return Scaffold(
           appBar: AppBar(
-            title: Text(_name),
+            title: Text(name),
             actions: [
+              if (widget.onOpenHosts != null)
+                IconButton(
+                  icon: const Icon(Icons.dns),
+                  tooltip: 'Hosts',
+                  onPressed: widget.onOpenHosts,
+                ),
               if (widget.onOpenSettings != null)
                 IconButton(
                   icon: const Icon(Icons.settings),
@@ -124,18 +128,42 @@ class _HostScreenState extends State<HostScreen> {
             padding: const EdgeInsets.all(16),
             children: [
               _RouteBadge(route: view.route, errorCode: view.lastErrorCode),
+              if (view.refusedIdentity case final refused?)
+                IdentityWarning(
+                  known: view.identity,
+                  refused: refused,
+                  onStop: () => unawaited(_engine(() => widget.controller.stopHost(widget.hostId))),
+                  onTrust: () => unawaited(_engine(() => widget.controller.trustIdentity(widget.hostId))),
+                ),
+              if (view.pinPrompt case final prompt?)
+                PinCard(
+                  prompt: prompt,
+                  onSubmit: (pin) => unawaited(_engine(() => widget.controller.submitPin(widget.hostId, pin))),
+                ),
               if (_engineDown) ...[const SizedBox(height: 8), const Text(_engineNotice)],
+              // iOS stops the app's network in the background, and VPN mode comes to iOS later (M5).
+              if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                const SizedBox(height: 8),
+                const Text('The services work only while HoleBridge is open on the screen.'),
+              ],
               const SizedBox(height: 16),
               for (final service in view.services)
                 ServiceTile(
                   service: service,
-                  hostName: _name,
+                  hostName: name,
                   vpnMode: widget.vpnMode,
                   onSetPort: (port) => _setPort(service.name, port),
                   onOpen: onOpenService == null
                       ? null
                       : () => onOpenService(service),
                 ),
+              if (view.identity.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Server identity: ${fingerprint(view.identity)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
           ),
         );

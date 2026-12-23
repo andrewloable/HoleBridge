@@ -140,6 +140,9 @@ func TestHostServesControlSocketAndReloadsOnServiceAdd(t *testing.T) {
 	if !hasService(st, "web", "detecting") {
 		t.Errorf("after the reload the status does not list web: %+v", st.Services)
 	}
+	if identity, err := config.LoadIdentity(dir); err != nil || st.Identity != fingerprintOf(identity) {
+		t.Errorf("the status gives the identity %q, not the host's (err %v)", st.Identity, err)
+	}
 
 	stop()
 	d := <-done
@@ -632,7 +635,6 @@ func TestHostBannerWithholdsTheKeyWhenStdoutIsNotATerminal(t *testing.T) {
 	for _, want := range []string{
 		"Hosting no services, add one with holebridge service add",
 		"LAN: listening on 192.0.2.10",
-		"Relay: none set",
 		hostKeyHint,
 	} {
 		if !hasLine(stdout, want) {
@@ -1051,7 +1053,7 @@ func TestHostBannerInternetLineStatesTheNATState(t *testing.T) {
 	}{
 		{"no peer has reported the address", dhtrpc.NATInfo{}, "Internet: unknown (no peer has reported our address yet)"},
 		{"no ping from outside yet", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true}, "Internet: not reachable (no ping has reached us from outside yet)"},
-		{"randomized ports", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true, Randomized: true}, "Internet: not reachable (NAT: random, the ports change, so a relay may be needed)"},
+		{"randomized ports", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true, Randomized: true}, "Internet: not reachable (NAT: random, the ports change, so some mobile networks may not connect)"},
 		{"consistent", dhtrpc.NATInfo{Host: "192.0.2.20", Port: 27421}, "Internet: reachable (NAT: consistent)"},
 	}
 	for _, c := range cases {
@@ -1076,13 +1078,14 @@ func TestHostBannerInternetLineStatesTheNATState(t *testing.T) {
 	}
 }
 
-// The Relay line says whether a relay is set, and never prints the relay key.
-func TestHostBannerRelayLineSaysWhetherARelayIsSet(t *testing.T) {
+// The banner has a Relay line only when a relay is set (docs/decisions.md, D42), and never prints the relay key.
+func TestHostBannerHasARelayLineOnlyWithARelay(t *testing.T) {
 	cases := []struct {
-		name, hostJSON, want string
+		name, hostJSON string
+		want           bool
 	}{
-		{"none", keyHostJSON, "Relay: none set"},
-		{"set", cliExampleHostJSON, "Relay: set"},
+		{"none", keyHostJSON, false},
+		{"set", cliExampleHostJSON, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1096,8 +1099,8 @@ func TestHostBannerRelayLineSaysWhetherARelayIsSet(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v (stderr %q)", err, stderr)
 			}
-			if !hasLine(stdout, c.want) {
-				t.Errorf("stdout has no line %q: %q", c.want, stdout)
+			if got := hasLine(stdout, "Relay: set"); got != c.want || strings.Contains(stdout, "Relay") != c.want {
+				t.Errorf("Relay line = %t, want %t: %q", got, c.want, stdout)
 			}
 			assertNoSecret(t, "host", stdout, "R4N-W8P-2KD", "R4NW8P2KD")
 		})

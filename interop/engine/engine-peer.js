@@ -14,7 +14,8 @@
 //       -> {"id":N,"ok":true,"code":"","detail":"","route":"lan"|"direct"|"relay","services":[...],"ports":[{"service":S,"port":P}]}
 //          or {"id":N,"ok":false,"code":"HB-...","detail":"..."}
 //          An optional "lan":{"addresses":[...],"port":P,"discoveryPort":D} is the host's LAN block as the app keeps it;
-//          without it the block is empty and the search is DHT only (interop/lan_test.go passes one).
+//          without it the block is empty and the search is DHT only (interop/lan_test.go passes one). An optional
+//          "identity" and "pin" are what the app has saved for the host (interop/access_test.go).
 //   {"id":N,"cmd":"open","port":P}                   -> a TCP connection to 127.0.0.1:P: {"id":N,"ok":true,"conn":C}
 //   {"id":N,"cmd":"send","conn":C,"data":"<base64>"}   -> writes the bytes, then reads back as many: {"id":N,"ok":true,"data":"<base64>"}
 //   {"id":N,"cmd":"udp","port":P,"data":"<base64>"}    -> one datagram to 127.0.0.1:P, then the first datagram back: {"id":N,"ok":true,"data":"<base64>"}
@@ -329,7 +330,9 @@ const commands = {
       appKey: b4a.from(cmd.appKey, 'hex'),
       lan: lanBlock(cmd.lan),
       ports: cmd.ports || [],
-      bind: cmd.bind || LOOPBACK
+      bind: cmd.bind || LOOPBACK,
+      identity: cmd.identity || '',
+      pin: cmd.pin || ''
     }),
   'find-host': (cmd) => findLan(cmd),
   // loopback-lan makes the engine's local addresses the loopback address alone (udx-native's networkInterfaces, which

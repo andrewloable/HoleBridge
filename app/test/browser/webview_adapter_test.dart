@@ -44,6 +44,13 @@ class FakeShim implements WebViewShim {
     log.add('shim.tap:$webViewId:$x,$y');
     if (tapError case final error?) throw error;
   }
+
+  @override
+  Future<void> wheel(int webViewId, double x, double y, double dy) async {
+    log.add('shim.wheel:$webViewId:$x,$y:$dy');
+    final error = tapError;
+    if (error != null) throw error;
+  }
 }
 
 /// The screen's handlers, recording their calls. onCertificate answers through [certificateAnswer] when set,
@@ -289,44 +296,48 @@ void main() {
   });
 
   group('scrolling', () {
-    test('S1: Android scrolls in physical pixels', () async {
-      await _view(ratio: 2.0).scroll(10);
+    const at = Offset(3, 4);
+    PluginWebView mac() => _view(platform: TargetPlatform.macOS, ratio: 2.625);
 
-      expect(log, ['scrollBy:0,20']);
+    test('S1: Android sends a wheel event at the pointer, in physical pixels', () async {
+      await _view(ratio: 2.0).scroll(10, at);
+      await _view(ratio: 2.5).scroll(-0.4, at);
+
+      expect(log, ['shim.wheel:42:6.0,8.0:20.0', 'shim.wheel:42:7.5,10.0:-1.0']);
     });
 
-    test('S2: the fractional part is carried from call to call', () async {
-      final view = _view(ratio: 2.625);
+    test('S2: elsewhere the fractional part is carried from call to call', () async {
+      final view = mac();
       for (var i = 0; i < 4; i++) {
-        await view.scroll(10);
+        await view.scroll(10.25, at);
       }
 
-      expect(_scrolledY().fold(0, (a, b) => a + b), 105);
+      expect(_scrolledY().fold(0, (a, b) => a + b), 41);
     });
 
     test('S3: the same upwards', () async {
-      final view = _view(ratio: 2.625);
+      final view = mac();
       for (var i = 0; i < 4; i++) {
-        await view.scroll(-10);
+        await view.scroll(-10.25, at);
       }
 
-      expect(_scrolledY().fold(0, (a, b) => a + b), -105);
+      expect(_scrolledY().fold(0, (a, b) => a + b), -41);
     });
 
-    test('S4: less than a pixel scrolls nothing until it adds up', () async {
-      final view = _view(ratio: 1.0);
-      await view.scroll(0.4);
-      await view.scroll(0.4);
+    test('S4: less than a point scrolls nothing until it adds up', () async {
+      final view = mac();
+      await view.scroll(0.4, at);
+      await view.scroll(0.4, at);
       expect(log, isEmpty);
 
-      await view.scroll(0.4);
+      await view.scroll(0.4, at);
       expect(log, ['scrollBy:0,1']);
     });
 
     test('S5: iOS and macOS scroll in points', () async {
       for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
         log.clear();
-        await _view(platform: platform, ratio: 3.0).scroll(10);
+        await _view(platform: platform, ratio: 3.0).scroll(10, at);
         expect(log, ['scrollBy:0,10'], reason: '$platform');
       }
     });
@@ -334,29 +345,31 @@ void main() {
     test('S6: a ratio of 0 or NaN counts as 1.0', () async {
       for (final ratio in [0.0, double.nan]) {
         log.clear();
-        await _view(ratio: ratio).scroll(10);
-        expect(log, ['scrollBy:0,10'], reason: 'ratio $ratio');
+        await _view(ratio: ratio).scroll(10, at);
+        expect(log, ['shim.wheel:42:3.0,4.0:10.0'], reason: 'ratio $ratio');
       }
     });
 
     test('S7: scrolls started together still carry the fraction', () async {
-      final view = _view(ratio: 2.625);
+      final view = mac();
 
-      await Future.wait([for (var i = 0; i < 6; i++) view.scroll(10)]);
+      await Future.wait([for (var i = 0; i < 6; i++) view.scroll(10.25, at)]);
 
-      expect(_scrolledY().fold(0, (a, b) => a + b), 157);
+      expect(_scrolledY().fold(0, (a, b) => a + b), 61);
     });
 
-    test('S8: a failing scrollBy does not escape', () async {
+    test('S8: a failing scroll does not escape', () async {
       _platform.scrollError = PlatformException(code: 'scroll');
+      shim.tapError = PlatformException(code: 'wheel');
 
-      await expectLater(_view().scroll(10), completes);
+      await expectLater(mac().scroll(10, at), completes);
+      await expectLater(_view().scroll(10, at), completes);
     });
 
     test('S9: after dispose, scroll and tap do nothing', () async {
       final view = _view()..dispose();
 
-      await expectLater(view.scroll(10), completes);
+      await expectLater(view.scroll(10, at), completes);
       await expectLater(view.tap(const Offset(10, 20)), completes);
       expect(log, isEmpty);
     });
@@ -411,7 +424,7 @@ void main() {
       _delegate.onWebResourceError!(_tlsError);
       // S2
       for (var i = 0; i < 4; i++) {
-        await _view(ratio: 2.625).scroll(10);
+        await _view(ratio: 2.625).scroll(10, Offset.zero);
       }
       // T1
       await view.tap(const Offset(10, 20));

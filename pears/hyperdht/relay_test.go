@@ -426,7 +426,7 @@ func TestRelayPairingThatTakesClaimThenFailsEndsStream(t *testing.T) {
 		st.Destroy()
 		cl := &streamClaim{}
 		out := pairAsResponder(t, responder, offer)
-		srv.serveRelayed(st, cl, offer, true, secretstream.Keys{})
+		srv.serveRelayed(st, cl, offer, true, secretstream.Keys{}, nil)
 		awaitPairing(t, out)
 		if !streamDown(st) {
 			t.Error("serveRelayed left the stream of a pairing that held the claim and failed")

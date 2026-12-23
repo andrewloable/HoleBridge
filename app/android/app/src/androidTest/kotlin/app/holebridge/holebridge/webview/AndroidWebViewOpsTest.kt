@@ -148,6 +148,64 @@ class AndroidWebViewOpsTest {
         assertEquals("\"true\"", title)
     }
 
+    /** The numbers [script] answers, read until [done] accepts them or 5 s have passed. */
+    private fun poll(webView: WebView, script: String, done: (Double) -> Boolean): Double {
+        var value = Double.NaN
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!done(value) && System.currentTimeMillis() < deadline) {
+            val read = CountDownLatch(1)
+            onMain { webView.evaluateJavascript(script) { value = it.toDoubleOrNull() ?: Double.NaN; read.countDown() } }
+            read.await(2, TimeUnit.SECONDS)
+            if (!done(value)) Thread.sleep(100)
+        }
+        return value
+    }
+
+    /** A wheel at the top of the page leaves no debt to pay back, and over a scrolling panel it scrolls the panel. */
+    @Test
+    fun i4bWheelStopsAtTheTopAndScrollsAnInnerPanel() {
+        val webView = attach(1)
+        val finished = CountDownLatch(1)
+        onMain {
+            @Suppress("SetJavaScriptEnabled") // the test reads the scroll positions
+            webView.settings.javaScriptEnabled = true
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) = finished.countDown()
+            }
+            webView.loadDataWithBaseURL(
+                "http://127.0.0.1:8080/",
+                "<html><body style='margin:0'><div id='p' style='height:50vh;overflow:auto'>" +
+                    "<div style='height:5000px'></div></div><div style='height:5000px'></div></body></html>",
+                "text/html",
+                "utf-8",
+                null,
+            )
+        }
+        assertTrue(finished.await(10, TimeUnit.SECONDS))
+        val x = webView.width / 2f
+        val low = webView.height * 0.75f
+
+        // A page takes no wheel before its first frame, so the first one is repeated until it scrolls.
+        var tries = 0
+        while (poll(webView, "scrollY") { !it.isNaN() } == 0.0 && tries++ < 50) {
+            onMain { ops.wheel(1, x, low, 200f) }
+            Thread.sleep(100)
+        }
+        repeat(60) { onMain { ops.wheel(1, x, low, -200f) } }
+        assertEquals("back at the top", 0.0, poll(webView, "scrollY") { it == 0.0 }, 0.0)
+
+        repeat(20) { onMain { ops.wheel(1, x, low, -200f) } }
+        onMain { ops.wheel(1, x, low, 200f) }
+        val step = 200 / webView.resources.displayMetrics.density.toDouble()
+        assertEquals("the page scrolls down at once", step, poll(webView, "scrollY") { it >= step - 1 }, 1.0)
+        assertEquals("the panel is not under the pointer", 0.0, poll(webView, "p.scrollTop") { !it.isNaN() }, 0.0)
+
+        repeat(5) { onMain { ops.wheel(1, x, low, -200f) } }
+        assertEquals("back at the top again", 0.0, poll(webView, "scrollY") { it == 0.0 }, 0.0)
+        onMain { ops.wheel(1, x, webView.height * 0.25f, 200f) }
+        assertEquals("the panel scrolls", step, poll(webView, "p.scrollTop") { it >= step - 1 }, 1.0)
+    }
+
     @Test
     fun i5DeleteProfileInUseAnswersFalse() {
         assumeProfiles()

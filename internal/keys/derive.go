@@ -6,6 +6,7 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/blake2b"
 
+	"github.com/andrewloable/HoleBridge/internal/errs"
 	"github.com/andrewloable/HoleBridge/internal/log"
 )
 
@@ -36,7 +37,7 @@ type RelayDerived struct {
 	Server, Member ed25519.PrivateKey
 }
 
-// Derive turns a normalized 9-symbol key and the application key into the host key material.
+// Derive turns a normalized key, 9 or 18 symbols, and the application key into the host key material.
 // The derivation is docs/security.md, Derivation. The key is passed through Normalize first, so an
 // invalid key is an error and never a different derivation; a normalized key is unchanged by it.
 func Derive(normalized string, appKey [32]byte) (Derived, error) {
@@ -54,11 +55,14 @@ func Derive(normalized string, appKey [32]byte) (Derived, error) {
 
 // DeriveRelay turns a normalized 9-symbol relay key and the application key into the relay key
 // material. The derivation is docs/security.md, Relay keys. Like Derive, it normalizes its input
-// first and returns an error for an invalid key.
+// first and returns an error for an invalid key. A relay key has no strong form.
 func DeriveRelay(normalized string, appKey [32]byte) (RelayDerived, error) {
 	key, err := Normalize(normalized)
 	if err != nil {
 		return RelayDerived{}, err
+	}
+	if len(key) != Len {
+		return RelayDerived{}, errs.E("HB-KEY-INVALID", "length", nil)
 	}
 	_, root := stretch(relaySaltLabel, key, appKey)
 	return RelayDerived{

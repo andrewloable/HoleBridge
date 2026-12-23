@@ -247,12 +247,12 @@ void main() {
       );
     });
 
-    testWidgets('relay no when no relay key is set', (tester) async {
+    testWidgets('nothing about a relay when no relay key is set', (tester) async {
       final started = await _started(tester, relay: false);
       await _pumpScreen(tester, started);
 
       final text = shownText(tester);
-      expect(_relayAnswer(text), 'no', reason: 'no relay key is set');
+      expect(text, isNot(contains('relay')));
     });
   });
 

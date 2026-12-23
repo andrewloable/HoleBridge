@@ -19,8 +19,8 @@ const (
 	protocolName = "holebridge"
 	// protocolVersion is the protocol version this host speaks.
 	protocolVersion = 1
-	// messageCount is the number of channel messages of protocol v1, indexes 0 to 10.
-	messageCount = 11
+	// messageCount is the number of channel messages of protocol v1, indexes 0 to 12.
+	messageCount = 13
 )
 
 // serve runs one accepted connection: the protomux channel holebridge with the services handshake, then a
@@ -32,8 +32,8 @@ const (
 // ends the session itself it closes them. It returns nil when the session ends normally, and the reason when the
 // host ended it. relayed is true for a DHT stream claimed through a relay pairing (hyperdht.AcceptedConn.Relayed); its
 // session is listed with the route relay.
-func (h *Host) serve(conn *hyperdht.Conn, lan, relayed bool) error {
-	defer h.untrack(conn)
+func (h *Host) serve(ep *endpoint, conn *hyperdht.Conn, lan, relayed bool) error {
+	defer h.untrack(ep, conn)
 	defer conn.Destroy() // the transport goes whole: a peer that ignores END must not keep it
 
 	route := routeDirect
@@ -43,13 +43,13 @@ func (h *Host) serve(conn *hyperdht.Conn, lan, relayed bool) error {
 	case relayed:
 		route = routeRelay
 	}
-	l := &link{h: h, routeName: route, done: make(chan struct{})}
+	l := &link{h: h, conn: conn, ep: ep, routeName: route, done: make(chan struct{})}
 	l.sess = mux.NewSession(mux.RoleHost, l, mux.Config{
 		Window:     uint64(h.limits.ReceiveWindowPerStream),
 		MaxStreams: h.limits.StreamsPerSession,
 		Limits:     h.streams,
 		Clock:      h.clock,
-	}, h.budget, func(name string) mux.AcceptResult { return h.accept(name, &l.meter) })
+	}, h.budget, func(name string) mux.AcceptResult { return h.accept(ep, name, &l.meter) })
 	// The app's handshake decides whether the session binds to the resume table (onOpen). Its replies go unordered
 	// on a DHT connection whose app takes unordered datagrams, and otherwise as message 10 through the session's
 	// ordered queue (docs/architecture.md, UDP services). The meter counts a reply once it is sent.
@@ -109,8 +109,10 @@ func (h *Host) serve(conn *hyperdht.Conn, lan, relayed bool) error {
 // of the session.
 type link struct {
 	h         *Host
-	routeName string // routeLAN, routeDirect or routeRelay: the route the session runs on, for Sessions
-	meter     meter  // the streams this session owns and their bytes, for Sessions; a resumed stream moves here (streamMeter)
+	conn      *hyperdht.Conn
+	ep        *endpoint // the key the session came in on: it decides the services
+	routeName string    // routeLAN, routeDirect or routeRelay: the route the session runs on, for Sessions
+	meter     meter     // the streams this session owns and their bytes, for Sessions; a resumed stream moves here (streamMeter)
 	ch        *protomux.Channel
 	msgs      []*protomux.Message // one per message index, in index order
 	sess      *mux.Session
@@ -128,6 +130,8 @@ type link struct {
 	// opened is set once the handshake is out.
 	openMu sync.Mutex
 	opened bool
+	// locked is set while the session waits for the PIN of its key (pin.go): it takes no other message.
+	locked atomic.Bool
 	// datagrams is set when the app's handshake has FlagDatagrams, and the host's too: a DHT connection then
 	// carries the replies unordered. Set in onOpen, before any flow exists.
 	datagrams atomic.Bool
@@ -136,8 +140,8 @@ type link struct {
 	// transportLost is set when the connection ended because its transport died, not because the host ended
 	// it: the session then detaches, so its streams can be reattached.
 	transportLost bool
-	// refusal is the reason the host closed the channel itself, set by refuse. Every end call runs on
-	// protomux's read goroutine, so refusal needs no lock.
+	// refusal is the reason the host closed the channel itself, set by refuse. Every end call that can follow a refuse
+	// runs on protomux's read goroutine, so refusal needs no lock: the PIN's timer runs only where none came before.
 	refusal error
 }
 
@@ -206,7 +210,17 @@ func (l *link) onOpen(raw []byte) {
 		}
 		l.openMu.Lock()
 		defer l.openMu.Unlock()
-		if err := l.ch.Open(protocol.EncodeHandshake(l.h.handshake(hs.Flags, l.routeName == routeRelay))); err != nil {
+		ours := l.h.handshake(l.ep, hs.Flags, l.routeName == routeRelay)
+		if hs.Flags&protocol.FlagIdentity != 0 && l.h.identity != nil {
+			ours.Flags |= protocol.FlagIdentity
+			ours.Identity = prove(l.h.identity, l.conn.HandshakeHash())
+		}
+		if l.h.wantsPIN(l.ep) {
+			ours.Flags |= protocol.FlagPIN
+			ours.Services = nil
+			l.lock()
+		}
+		if err := l.ch.Open(protocol.EncodeHandshake(ours)); err != nil {
 			l.end(err)
 			return
 		}
@@ -215,14 +229,15 @@ func (l *link) onOpen(raw []byte) {
 }
 
 // pushServices sends a reload's services list to the app as message 8. A session whose handshake is not out yet
-// is skipped: its handshake takes the list from the host when it is built, under openMu.
-func (l *link) pushServices(list []protocol.Service) {
+// is skipped: its handshake takes the list from the host when it is built, under openMu. So is one that still waits for
+// its PIN, which is sent the list then (unlock).
+func (l *link) pushServices() {
 	l.openMu.Lock()
 	defer l.openMu.Unlock()
-	if !l.opened {
+	if !l.opened || l.locked.Load() {
 		return
 	}
-	_ = l.Send(protocol.Services{Services: list}) // a lost list ends with the session, as any message does
+	_ = l.Send(protocol.Services{Services: l.h.servicesList(l.ep)}) // a lost list ends with the session, as any message does
 }
 
 // negotiate sets the features of the session from the app's handshake flags. A feature is on when both sides
@@ -251,7 +266,11 @@ func (l *link) refuse(reason error) {
 func (l *link) receive(index int) func([]byte) {
 	return func(payload []byte) {
 		msg, err := protocol.Decode(index, payload)
-		if err == nil {
+		if pin, ok := msg.(protocol.PIN); err == nil && ok != l.locked.Load() {
+			err = errMalformed // anything before the PIN, or a PIN nobody asked for
+		} else if err == nil && ok {
+			err = l.unlock(pin.PIN)
+		} else if err == nil {
 			err = l.route(msg)
 		}
 		if err != nil {
@@ -317,7 +336,7 @@ func (l *link) table(name string) *udpflow.Table {
 // so a reload's new target applies to new flows. The tables share the process's flow total and the session's flow
 // cap, and udpSend carries each reply, at once: the session's ordered queue, if any, is in it.
 func (l *link) addUDP() {
-	services := l.h.udpServices()
+	services := l.h.udpServices(l.ep)
 	l.udpMu.Lock()
 	defer l.udpMu.Unlock()
 	if l.udpClosed {
@@ -337,7 +356,7 @@ func (l *link) addUDP() {
 			PerSession:  l.udpShare,
 			Total:       l.h.udp,
 			Dial:        l.h.udpDial,
-		}, l.udpSend, l.h.udpTarget, l.h.clock)
+		}, l.udpSend, func(name string) (string, bool) { return l.h.udpTarget(l.ep, name) }, l.h.clock)
 	}
 }
 

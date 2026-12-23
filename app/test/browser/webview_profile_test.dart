@@ -46,6 +46,9 @@ class FakeShim implements WebViewShim {
 
   @override
   Future<void> tap(int webViewId, double x, double y) async => otherCalls++;
+
+  @override
+  Future<void> wheel(int webViewId, double x, double y, double dy) async => otherCalls++;
 }
 
 const _otherPlatforms = [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.fuchsia];

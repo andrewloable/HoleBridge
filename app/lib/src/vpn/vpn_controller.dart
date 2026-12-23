@@ -23,8 +23,8 @@ const _lastOffset = 0xffff;
 /// VPN address across starts: the addresses are saved per host (HostStore.saveVpnAddresses) as entries
 /// `<service>=<address>`. A service without one gets the lowest free address from 198.18.0.2 up, unique
 /// across all hosts; 198.18.0.0 and 198.18.0.1 (the DNS address) are never given. While VPN mode is on, a
-/// change of the hosts' services re-sends vpn.start.
-class VpnController implements VpnModeControl, VpnState {
+/// change of the hosts' services re-sends vpn.start. It notifies when VPN mode turns on or off.
+class VpnController extends ChangeNotifier implements VpnModeControl, VpnState {
   VpnController(this._controller, this._store, this._channel) {
     _controller.addListener(_onControllerChange);
   }
@@ -34,6 +34,7 @@ class VpnController implements VpnModeControl, VpnState {
   final MethodChannel _channel;
 
   bool _enabled = false;
+  bool _disposed = false;
   Map<({String host, String service}), String> _names = const {};
 
   /// The device's DNS servers, read when VPN mode was turned on.
@@ -68,7 +69,7 @@ class VpnController implements VpnModeControl, VpnState {
     _dnsUpstream = await _channel.invokeListMethod<String>('dnsServers') ?? const [];
     _port = await _start();
     await _channel.invokeMethod<void>('start', {'socksPort': _port});
-    _enabled = true;
+    _setEnabled(true);
   });
 
   /// Stops the channel and sends vpn.stop.
@@ -76,12 +77,22 @@ class VpnController implements VpnModeControl, VpnState {
   Future<void> disable() => _serial(() async {
     if (!_enabled) return;
     await _channel.invokeMethod<void>('stop');
-    _enabled = false;
+    _setEnabled(false);
     await _controller.stopVpn();
   });
 
   /// Stops listening to the controller.
-  void dispose() => _controller.removeListener(_onControllerChange);
+  @override
+  void dispose() {
+    _disposed = true;
+    _controller.removeListener(_onControllerChange);
+    super.dispose();
+  }
+
+  void _setEnabled(bool enabled) {
+    _enabled = enabled;
+    if (!_disposed) notifyListeners(); // an enable or disable may end after the app is gone
+  }
 
   /// Runs [job] after every call queued before it.
   Future<void> _serial(Future<void> Function() job) {
@@ -96,8 +107,7 @@ class VpnController implements VpnModeControl, VpnState {
     if (!_enabled) return;
     _serial(() async {
       if (!_enabled) return;
-      final pairs = {for (final (host, services) in await _services()) for (final s in services) (host.name, s.name)};
-      if (setEquals(pairs, _sent)) return;
+      if (setEquals(_pairs(await _services()), _sent)) return;
       final port = await _start();
       if (port != _port) {
         _port = port;
@@ -108,15 +118,27 @@ class VpnController implements VpnModeControl, VpnState {
     });
   }
 
-  /// Every stored host with the services its view shows, in store order.
+  /// The hosts whose services the engine knows, in store order: it refuses a vpn.start that names any other.
   Future<List<(Host, List<ServiceView>)>> _services() async => [
-    for (final host in await _store.hosts()) (host, _controller.view(host.id).services),
+    for (final host in await _store.hosts())
+      if (_controller.view(host.id) case final view when view.live) (host, view.services),
   ];
+
+  static Set<(String, String)> _pairs(List<(Host, List<ServiceView>)> hosts) => {
+    for (final (host, services) in hosts)
+      for (final s in services) (host.name, s.name),
+  };
 
   /// Gives every service its address, sends vpn.start, saves the addresses and names, and returns the
   /// front port of the vpn event.
   Future<int> _start() async {
     final hosts = await _services();
+    // Set before the request: a refusal notifies this listener, which must not send the same request again.
+    _sent = _pairs(hosts);
+    // The hosts the app has not reached yet. Their services come with an event, which sends vpn.start again.
+    for (final host in await _store.hosts()) {
+      unawaited(_controller.connect(host.id).catchError((Object _) {})); // vpn.start below reports an engine that is down
+    }
 
     // Stored addresses of the services that still exist come first, so each keeps its own. An address
     // already taken (a damaged store) is given again below.
@@ -162,7 +184,6 @@ class VpnController implements VpnModeControl, VpnState {
       ]);
     }
     _names = {for (final a in event.addresses) (host: a.host, service: a.service): a.name};
-    _sent = {for (final (host, services) in hosts) for (final s in services) (host.name, s.name)};
     return event.port;
   }
 }
