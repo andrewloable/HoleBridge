@@ -45,7 +45,7 @@ import 'vpn/vpn_controller.dart';
 
 /// The app version (app/pubspec.yaml), the engine's package version (app/engine/package.json, the only
 /// engine version there is) and the wire protocol version (docs/architecture.md, wire protocol v1).
-const _appVersion = '1.0.0-rc.1';
+const _appVersion = '1.0.0';
 const _engineVersion = '1.0.0';
 const _protocolVersion = '1';
 

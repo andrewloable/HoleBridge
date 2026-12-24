@@ -17,10 +17,6 @@ Windows and Linux. Each half is off until its repository variable is `true` (`AN
 
 ## [Unreleased]
 
-## [1.0.0-rc.1]
-
-A test release, to check how releases are built and installed. It will be removed again. Please wait for 1.0.0.
-
 ## [1.0.0]
 
 The first release. HoleBridge lets you reach the services on your home server from your TV, phone or computer, without
