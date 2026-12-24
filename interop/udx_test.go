@@ -42,7 +42,7 @@ const (
 	udxStartTimeout = 20 * time.Second // the JS peer's start-up and its ready line
 	udxTransfer     = 5 * time.Minute  // the deadline for one transfer's end, in either direction
 	udxReply        = 2 * time.Minute  // one reply from the JS peer
-	udxStopTimeout  = 5 * time.Second  // after stdin closes, before the child is killed
+	udxStopTimeout  = 30 * time.Second // for the child to exit; a starved runner needs more than 5 s
 
 	// A 1 GiB transfer takes about 25 s on the development machine. A 100 MiB run takes about 1 s, so 30 s is a
 	// stall, not a slow run.
@@ -181,7 +181,11 @@ func (p *udxPeer) closePeer() {
 func (p *udxPeer) exit(timeout time.Duration) {
 	p.t.Helper()
 	select {
-	case <-p.done:
+	case line, more := <-p.lines:
+		if more { // unread, it would block readLines and look like a peer that never exits
+			p.t.Fatalf("JS peer printed a line after its last reply: %s: stderr: %s", line, p.stderr.String())
+		}
+		<-p.done
 	case <-time.After(timeout):
 		p.t.Fatalf("JS peer still running %v after the clean end: stderr: %s", timeout, p.stderr.String())
 	}

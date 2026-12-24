@@ -167,7 +167,11 @@ func (p *pmPeer) call(cmd map[string]any, what string) pmLine {
 func (p *pmPeer) exit(timeout time.Duration) {
 	p.t.Helper()
 	select {
-	case <-p.done:
+	case line, more := <-p.lines:
+		if more { // unread, it would block readLines and look like a peer that never exits
+			p.t.Fatalf("JS peer printed a line after its last reply: %s: stderr: %s", line, p.stderr.String())
+		}
+		<-p.done
 	case <-time.After(timeout):
 		p.t.Fatalf("JS peer still running %v after the clean end: stderr: %s", timeout, p.stderr.String())
 	}

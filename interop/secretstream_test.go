@@ -40,7 +40,7 @@ const (
 	ssHandshake    = 20 * time.Second // the Go side's handshake
 	ssTransfer     = 2 * time.Minute  // the deadline on the TCP connection while messages move
 	ssReplyTimeout = 2 * time.Minute  // one reply from the JS peer
-	ssStopTimeout  = 5 * time.Second  // after stdin closes, before the child is killed
+	ssStopTimeout  = 30 * time.Second // for the child to exit; a starved runner needs more than 5 s
 )
 
 // ssLine is one line the JS peer writes. A line sets only the fields it carries.
@@ -164,7 +164,11 @@ func (p *ssPeer) command(cmd any) {
 func (p *ssPeer) exit(timeout time.Duration) {
 	p.t.Helper()
 	select {
-	case <-p.done:
+	case line, more := <-p.lines:
+		if more { // unread, it would block readLines and look like a peer that never exits
+			p.t.Fatalf("JS peer printed a line after its last reply: %s: stderr: %s", line, p.stderr.String())
+		}
+		<-p.done
 	case <-time.After(timeout):
 		p.t.Fatalf("JS peer still running %v after the clean end: stderr: %s", timeout, p.stderr.String())
 	}

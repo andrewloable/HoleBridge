@@ -340,12 +340,15 @@ func (st *Stream) handle(pk Packet) {
 }
 
 // onData takes a packet that uses a seq: DATA, END, or both. Every such packet is acked, even a
-// duplicate, so the sender can move on. A DATA packet that does not fit the receive window is
-// dropped; the ack that follows tells the sender the window (libudx process_data_packet).
+// duplicate, so the sender can move on. A DATA packet above rcvNxt that does not fit the receive window is
+// dropped; the ack that follows tells the sender the window.
 func (st *Stream) onData(seq uint32, typ uint8, payload []byte) {
 	switch {
 	case seq == st.rcvNxt:
-		if typ&FlagData != 0 && uint32(len(payload)) > st.freeSpace() {
+		// The next packet is taken even when it does not fit, as in libudx: the packets held above it may be what fills
+		// the window, and only this one can free it (HoleBridge-85m.14). Past the window it is dropped, so a peer that
+		// floods a reader that does not read gets one packet more than the window at most.
+		if typ&FlagData != 0 && uint32(len(st.rbuf))+st.oooBytes > recvWindow {
 			break
 		}
 		st.deliver(typ, payload)
