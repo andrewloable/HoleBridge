@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "tech.loable.holebridge",
+      "sha256_cert_fingerprints": [
+        "B3:5C:8E:75:2E:38:FC:26:E0:D7:C9:29:60:7C:66:32:B8:83:52:25:30:50:FE:8E:DC:7D:78:8C:A6:AA:B7:8B"
+      ]
+    }
+  }
+]
