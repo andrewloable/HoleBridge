@@ -32,9 +32,10 @@ jobs:
         run: go vet ./...
       # pears/udx alone takes about 4 minutes; the 10 minute limit leaves room on slower runners.
       # The interop tests need npm ci in interop/js and app/engine and run in interop.yml, so this step leaves them out.
+      # One package at a time (-p 1): some tests measure time and throughput, and starve on a small machine otherwise.
       - name: Test
         shell: bash
-        run: go list ./... | grep -v '/interop$' | xargs go test -timeout 10m
+        run: go list ./... | grep -v '/interop$' | xargs go test -p 1 -timeout 10m
       - name: Repo guards
         if: runner.os == 'Linux'
         run: |

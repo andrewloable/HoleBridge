@@ -9,7 +9,8 @@
   the environment.
 
   The host prints its banner on stdout. The key block of the banner (the key, the QR code and the link) is printed
-  only when stdout is a terminal. StandardOutPath and StandardErrorPath both go to /var/log/holebridge.log, so the
+  only when stdout is a terminal. StandardOutPath and StandardErrorPath both go to host.log in the config directory: launchd
+  opens the file as the _holebridge user, who cannot create one in /var/log, and then does not start the job. The
   log gets the banner's Hosting, LAN and Internet lines and never the key. Use "holebridge key" and
   "holebridge app-key" (docs/install.md) to read the keys.
 -->
@@ -53,8 +54,8 @@
 	<integer>10</integer>
 
 	<key>StandardOutPath</key>
-	<string>/var/log/holebridge.log</string>
+	<string>/var/db/holebridge/host.log</string>
 	<key>StandardErrorPath</key>
-	<string>/var/log/holebridge.log</string>
+	<string>/var/db/holebridge/host.log</string>
 </dict>
 </plist>

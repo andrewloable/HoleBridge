@@ -43,6 +43,19 @@ func SendPunchFrom(conn *net.UDPConn, to *net.UDPAddr, ttl int) error {
 	return err
 }
 
+// sockControl runs f with the descriptor of conn's socket.
+func sockControl(conn *net.UDPConn, f func(fd uintptr) error) error {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ferr error
+	if err := raw.Control(func(fd uintptr) { ferr = f(fd) }); err != nil {
+		return err
+	}
+	return ferr
+}
+
 // OnPunch sets the handler of the one-byte holepunch datagrams that arrive on the node's UDP socket. The
 // handler gets the address the datagram came from. A one-byte datagram is never passed to the dht-rpc
 // handlers. The handler runs on the read loop, so it must not block.

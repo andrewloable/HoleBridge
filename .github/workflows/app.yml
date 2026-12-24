@@ -31,6 +31,11 @@ jobs:
           node-version: lts/*
           cache: npm
           cache-dependency-path: app/engine/package-lock.json
+      # flutter test compiles the C++ library behind the desktop shell (nativeapi) for the system it runs on.
+      - name: Install the Linux build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq clang pkg-config libgtk-3-dev libx11-dev libxi-dev
       - name: Build the engine bundle into the app assets
         working-directory: app
         run: sh tool/copy_engine_bundle.sh

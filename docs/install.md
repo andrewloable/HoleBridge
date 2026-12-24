@@ -224,7 +224,7 @@ user with `HOLEBRIDGE_CONFIG=/var/db/holebridge`.
    sudo -u _holebridge /usr/local/bin/holebridge --config /var/db/holebridge key
    ```
 
-The log is `/var/log/holebridge.log`. After an upgrade of the binary, run
+The log is `/var/db/holebridge/host.log`, in the host's own folder, so reading it takes `sudo`. After an upgrade of the binary, run
 `sudo launchctl kickstart -k system/tech.loable.holebridge.host`. To stop the host until the next boot, run
 `sudo launchctl bootout system/tech.loable.holebridge.host`. To stop it for good, also delete
 `/Library/LaunchDaemons/tech.loable.holebridge.host.plist`.
@@ -244,13 +244,13 @@ When the host starts in a terminal, it prints a banner with the key, a QR code a
 carries the application key too, so the banner prints that key block only when stdout is a terminal.
 When stdout is not a terminal, the banner prints its Hosting, LAN and Internet lines and a line
 that says the key is not shown, so the key never reaches the journal. Under both units, stdout goes to
-a log: the journal under systemd, and `/var/log/holebridge.log` under launchd, where the plist sets
+a log: the journal under systemd, and `/var/db/holebridge/host.log` under launchd, where the plist sets
 `StandardOutPath` and `StandardErrorPath` to that file. So the log holds the banner's Hosting, LAN,
 and Internet lines and the line that says the key is not shown, and never the key block. Use
 `holebridge key` as in the steps above to get the same QR code and link on your terminal, and
 `holebridge app-key` to print the application key by itself.
 
-The host's log goes to the journal (Linux) or `/var/log/holebridge.log` (macOS). The host must never
+The host's log goes to the journal (Linux) or `/var/db/holebridge/host.log` (macOS). The host must never
 log a key ([security.md](security.md#rules-for-implementers)).
 
 Never share `identity.key`. Treat the QR code, the link and `app.key` as secrets: share them only with people you trust

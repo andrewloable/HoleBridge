@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -129,9 +130,17 @@ func (l *pipeListener) Close() error {
 	return nil
 }
 
-// dial connects to the control socket in dir. A missing pipe means nothing runs there.
+// busyWait is how long dial waits for a free pipe instance.
+const busyWait = 2 * time.Second
+
+// dial connects to the control socket in dir. A missing pipe means nothing runs there. While the host takes one client,
+// the pipe has no free instance for the next one until Accept has made it, so dial tries again when all are busy.
 func dial(dir string) (io.ReadWriteCloser, error) {
 	f, err := os.OpenFile(pipeName(dir), os.O_RDWR, 0)
+	for end := time.Now().Add(busyWait); errors.Is(err, windows.ERROR_PIPE_BUSY) && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+		f, err = os.OpenFile(pipeName(dir), os.O_RDWR, 0)
+	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNotRunning

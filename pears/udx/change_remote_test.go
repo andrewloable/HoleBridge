@@ -156,19 +156,22 @@ func changeBothEnds(t *testing.T, moveSockets bool) {
 		// libudx routes a stream by its id, so the old socket still delivers a's packets after the change. A pure ack
 		// sent to a's id on the old socket must reach a: it sets a's peer window to probeWindow, which no transfer
 		// advertises.
-		sendUDP(t, newB, cA, EncodeHeader(Header{RemoteID: 1001, RecvWindow: probeWindow}, nil))
-		waitPeerWindow(t, a, probeWindow)
+		waitPeerWindow(t, a, probeWindow, func() {
+			sendUDP(t, newB, cA, EncodeHeader(Header{RemoteID: 1001, RecvWindow: probeWindow}, nil))
+		})
 	}
 }
 
 // probeWindow is the receive window a test ack carries to show the stream got it. The transfers advertise recvWindow.
 const probeWindow = 12345
 
-// waitPeerWindow waits until st has taken a peer window of want from a packet. It fails the test after ioTimeout.
-func waitPeerWindow(t *testing.T, st *Stream, want uint32) {
+// waitPeerWindow waits until st has taken a peer window of want from a packet, and calls send before each look: a late
+// ack of the transfer can set the window back. It fails the test after ioTimeout.
+func waitPeerWindow(t *testing.T, st *Stream, want uint32, send func()) {
 	t.Helper()
 	deadline := time.Now().Add(ioTimeout)
 	for {
+		send()
 		st.mu.Lock()
 		got := st.peerWnd
 		st.mu.Unlock()
@@ -488,8 +491,7 @@ func TestChangeRemoteOldSocketClosedFirstKeepsRoutingOnTheNewSocket(t *testing.T
 	a, sockA, _, _, cN, sink, _ := startPendingChange(t, 100)
 
 	sockA.Close()
-	sendUDP(t, sink, cN, EncodeHeader(Header{RemoteID: 1001, RecvWindow: probeWindow}, nil))
-	waitPeerWindow(t, a, probeWindow)
+	waitPeerWindow(t, a, probeWindow, func() { sendUDP(t, sink, cN, EncodeHeader(Header{RemoteID: 1001, RecvWindow: probeWindow}, nil)) })
 }
 
 // assertStaysOpen fails the test if changed closes within d.

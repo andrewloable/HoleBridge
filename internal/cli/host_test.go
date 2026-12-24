@@ -105,6 +105,18 @@ func hasService(st status.Status, name, kind string) bool {
 	return false
 }
 
+// deadTarget returns an address of this machine on which nothing listens, so the kind of a service there stays unknown
+// on every machine.
+func deadTarget(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
+}
+
 // Case 1: a host started by the command serves the control socket, holds host.lock while it runs, and reloads when
 // service add asks it over the socket: the add prints that the change was applied, and the next status answer lists
 // the new service. When the host is stopped it removes host.lock and the socket, and prints no key.
@@ -123,7 +135,7 @@ func TestHostServesControlSocketAndReloadsOnServiceAdd(t *testing.T) {
 		t.Errorf("host.lock does not exist while the host runs: %v", err)
 	}
 
-	code, stdout, stderr := run("--config", dir, "service", "add", "web", "127.0.0.1:8080")
+	code, stdout, stderr := run("--config", dir, "service", "add", "web", deadTarget(t))
 	if code != 0 {
 		t.Fatalf("service add exit code = %d, want 0 (stderr %q)", code, stderr)
 	}
@@ -197,7 +209,7 @@ func TestHostReloadsOnSIGHUP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Services = map[string]config.Service{"ssh": {Target: "127.0.0.1:22"}}
+	cfg.Services = map[string]config.Service{"ssh": {Target: deadTarget(t)}}
 	if err := config.Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}

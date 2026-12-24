@@ -141,6 +141,27 @@ func TestServeClosesLiveConnectionsWhenItStops(t *testing.T) {
 	}
 }
 
+// Clients that connect at the same moment all get an answer. On Windows the pipe has no free instance for a moment after
+// each of them.
+func TestManyClientsAtOnceAllGetAnAnswer(t *testing.T) {
+	dir := socketDir(t)
+	done, _ := serveWith(t, dir, &fakeHandler{}, deadlines{request: 10 * time.Second, answer: 5 * time.Second})
+	awaitServing(t, dir, done)
+	const clients = 20
+	errs := make(chan error, clients)
+	for range clients {
+		go func() {
+			_, err := Query(dir, "status")
+			errs <- err
+		}()
+	}
+	for range clients {
+		if err := <-errs; err != nil {
+			t.Errorf("Query: %v", err)
+		}
+	}
+}
+
 // A request on a connection that was open when Serve stopped is not run: the handler's Reload is not called after
 // Serve has returned, and the client gets no ok answer.
 func TestRequestAfterStopIsNotRun(t *testing.T) {

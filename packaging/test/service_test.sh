@@ -21,7 +21,7 @@ within() {
   local end=$((SECONDS + $1)) what="$2"
   shift 2
   until "$@" >/dev/null 2>&1; do
-    [ "$SECONDS" -lt "$end" ] || { log | tail -n 20 >&2; die "$what"; }
+    [ "$SECONDS" -lt "$end" ] || { { log || true; state || true; } 2>&1 | tail -n 30 >&2; die "$what"; }
     sleep 0.5
   done
 }
@@ -30,7 +30,7 @@ if [ "$(uname)" = Darwin ]; then
   user=_holebridge
   config=/var/db/holebridge
   installed=/Library/LaunchDaemons/tech.loable.holebridge.host.plist
-  logfile=/var/log/holebridge.log
+  logfile=$config/host.log
   job=system/tech.loable.holebridge.host
   # The first ID from 301 on that no user and no group has.
   used="$({ dscl . -list /Users UniqueID; dscl . -list /Groups PrimaryGroupID; } | awk '{print $NF}')"
@@ -56,9 +56,10 @@ if [ "$(uname)" = Darwin ]; then
   crash() { sudo launchctl kill SIGKILL "$job"; }
   stop() { sudo launchctl bootout "$job"; }
   log() { sudo cat "$logfile"; }
+  state() { sudo launchctl print "$job" | grep -E '^[[:space:]](state|runs|last exit code) ='; }
   remove() {
     sudo launchctl bootout "$job" 2>/dev/null
-    sudo rm -f $installed "$logfile"
+    sudo rm -f $installed
     sudo dscl . -delete /Users/$user
     sudo dscl . -delete /Groups/$user
   }
@@ -80,6 +81,7 @@ else
   # The time keeps an earlier run's lines out.
   since="$(date '+%Y-%m-%d %H:%M:%S')"
   log() { sudo journalctl -u holebridge --no-pager --since "$since"; }
+  state() { systemctl status --no-pager --lines=0 holebridge; }
   remove() {
     sudo systemctl disable --now holebridge 2>/dev/null
     sudo rm -f $installed

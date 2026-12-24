@@ -138,6 +138,11 @@ func hostWith(r hostRunner) Command {
 		var served chan struct{} // closed when Serve has returned
 		var serveErr error
 		if hasCtl {
+			// Before the socket answers: whoever sees the host up may send it a SIGHUP, which ends a process that has not
+			// asked for it.
+			hup := make(chan os.Signal, 1)
+			signal.Notify(hup, syscall.SIGHUP)
+			defer signal.Stop(hup)
 			served = make(chan struct{})
 			go func() {
 				serveErr = status.Serve(runCtx, dir, ctl)
@@ -146,9 +151,6 @@ func hostWith(r hostRunner) Command {
 				}
 				close(served)
 			}()
-			hup := make(chan os.Signal, 1)
-			signal.Notify(hup, syscall.SIGHUP)
-			defer signal.Stop(hup)
 			go func() {
 				for {
 					select {
