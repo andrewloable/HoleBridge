@@ -27,7 +27,7 @@ void main() {
     expect(text, contains('hb-lookup-timeout'));
   });
 
-  testWidgets('the More link targets https://holebridge.app/errors#hb-lookup-timeout', (
+  testWidgets('the More link targets https://holebridge.loable.tech/errors#hb-lookup-timeout', (
     tester,
   ) async {
     final opened = <Uri>[];
@@ -40,7 +40,7 @@ void main() {
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
 
-    expect(opened, [Uri.parse('https://holebridge.app/errors#hb-lookup-timeout')]);
+    expect(opened, [Uri.parse('https://holebridge.loable.tech/errors#hb-lookup-timeout')]);
   });
 
   testWidgets('an unknown code shows the generic text and the code', (tester) async {

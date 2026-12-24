@@ -13,7 +13,7 @@ val signingKey = Properties().apply {
 }
 
 android {
-    namespace = "app.holebridge.holebridge"
+    namespace = "tech.loable.holebridge"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -23,7 +23,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.holebridge.holebridge"
+        applicationId = "tech.loable.holebridge"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Android 10+: flutter_pear_bare's floor (architecture.md#platforms).

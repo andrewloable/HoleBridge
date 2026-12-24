@@ -34,7 +34,7 @@ const _keyA = '7KQM4X9TR';
 const _otherKey = 'HJKMNPQRS';
 const _typedKey = '7kq-m4x-9tr';
 // A key link with no application key after the dot: Paste link shows HB-KEY-INVALID for it.
-const _invalidLink = 'https://holebridge.app/k#$_keyA';
+const _invalidLink = 'https://holebridge.loable.tech/k#$_keyA';
 final _appKey = Uint8List.fromList(List<int>.generate(32, (i) => i));
 
 /// A tcp service and a udp service. Each tile offers Copy address, and no other button that is enabled.

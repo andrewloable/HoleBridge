@@ -328,8 +328,8 @@ func keysDashedText(normalized string) string {
 // TestWithout_RemovesOnlyTheDroppedLines: a flow can take out the lines a command prints on purpose, and keeps the rest
 // in order.
 func TestWithout_RemovesOnlyTheDroppedLines(t *testing.T) {
-	out := "Key: ABC-234-XYZ\nQR line\nhttps://holebridge.app/k#x\nwarning: secret\n"
-	got := Without(out, Lines("Key: ABC-234-XYZ", "https://holebridge.app/k#x"))
+	out := "Key: ABC-234-XYZ\nQR line\nhttps://holebridge.loable.tech/k#x\nwarning: secret\n"
+	got := Without(out, Lines("Key: ABC-234-XYZ", "https://holebridge.loable.tech/k#x"))
 	if got != "QR line\nwarning: secret\n" {
 		t.Fatalf("Without kept %q", got)
 	}

@@ -8,7 +8,7 @@
         <!-- Hosts the WebViews of the instrumented WebView shim test (androidTest/.../AndroidWebViewOpsTest.kt).
              Debug builds only. -->
         <activity
-            android:name="app.holebridge.holebridge.webview.WebViewTestActivity"
+            android:name="tech.loable.holebridge.webview.WebViewTestActivity"
             android:exported="false"/>
     </application>
 </manifest>

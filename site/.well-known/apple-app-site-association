@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["XK3D4W65E7.tech.loable.holebridge"],
+        "components": [{ "/": "/k" }, { "/": "/h" }]
+      }
+    ]
+  }
+}

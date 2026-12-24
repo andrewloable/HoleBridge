@@ -41,7 +41,7 @@ private class QrScannerView: NSObject, FlutterPlatformView, AVCaptureMetadataOut
   private let session = AVCaptureSession()
 
   /// Starting and stopping the camera blocks, so it runs here.
-  private let work = DispatchQueue(label: "app.holebridge.qr-scanner")
+  private let work = DispatchQueue(label: "tech.loable.holebridge.qr-scanner")
 
   init(_ channel: FlutterMethodChannel) {
     self.channel = channel

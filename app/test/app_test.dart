@@ -1088,7 +1088,7 @@ void main() {
 
         // A test link of the shape of docs/architecture.md, with test values only.
         final link =
-            'https://holebridge.app/h#1.${List.filled(32, 'b3').join()}.'
+            'https://holebridge.loable.tech/h#1.${List.filled(32, 'b3').join()}.'
             '${List.filled(16, 'c7').join()}.49152.192.0.2.10';
         host.deliver(encode(HandoffCodeEvent(link: link)));
         await _settle(tester);

@@ -52,12 +52,11 @@ On the machine with the services, install the host (or run it with Docker; the f
 [docs/install.md](docs/install.md)):
 
 ```sh
-curl -fsSL https://holebridge.app/install.sh | sh
+curl -fsSL https://holebridge.loable.tech/install.sh | sh
 ```
 
-> The domain `holebridge.app` is a placeholder until the project registers it. Until then, do not run
-> this command: take the archive for your machine from the
-> [releases page](https://github.com/andrewloable/HoleBridge/releases) instead.
+> This command works once the site at `holebridge.loable.tech` is online. Until then, take the archive for your
+> machine from the [releases page](https://github.com/andrewloable/HoleBridge/releases).
 
 Add your services and start hosting:
 
@@ -69,7 +68,7 @@ $ holebridge service add dns 53 --kind udp
 $ holebridge host
 Hosting 4 services: dns (udp), jellyfin (http), ssh (tcp), web (https)
 Key: 7KQ-M4X-9TR
-[QR code]  https://holebridge.app/k#7KQM4X9TR.<application key>
+[QR code]  https://holebridge.loable.tech/k#7KQM4X9TR.<application key>
 ```
 
 The install created your deployment's application key (`holebridge app-key` shows it). The QR code
@@ -81,7 +80,7 @@ Or share one port right now with a temporary key:
 $ holebridge share 8080
 Sharing 127.0.0.1:8080 as "8080" (temporary key)
 Key: 4HD-Q8N-2VW
-[QR code]  https://holebridge.app/k#4HDQ8N2VW.<application key>
+[QR code]  https://holebridge.loable.tech/k#4HDQ8N2VW.<application key>
 ```
 
 That link has an application key of its own, and both end when you stop the share. Send a guest the link, not only the

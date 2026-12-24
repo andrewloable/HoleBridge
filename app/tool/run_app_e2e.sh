@@ -96,6 +96,6 @@ cd "$app"
 tool/copy_engine_bundle.sh >"$work/bundle.log" 2>&1 || { tail -n 30 "$work/bundle.log"; die "the engine bundle build failed"; }
 flutter test integration_test/app_flow_test.dart -d "$device" \
   --dart-define=HOLEBRIDGE_TEST_BOOTSTRAP="$bootstrap" \
-  --dart-define=HOLEBRIDGE_E2E_LINK="https://holebridge.app/k#${key//-/}.$app_key" \
+  --dart-define=HOLEBRIDGE_E2E_LINK="https://holebridge.loable.tech/k#${key//-/}.$app_key" \
   --dart-define=HOLEBRIDGE_E2E_SEEN="$work/seen" || die "the app flow failed"
 say "ok: the app added the host by link, opened web and reached ssh"

@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../errors.g.dart';
 
 /// Shows an error's catalog problem, cause and fix (lib/src/errors.g.dart), its code, and a More
-/// link to `https://holebridge.app/errors#<lowercase code>`. A code that is not in the catalog shows
+/// link to `https://holebridge.loable.tech/errors#<lowercase code>`. A code that is not in the catalog shows
 /// the code and a generic text, and no More link, because the docs have no entry for it.
 ///
 /// The view scrolls when its text is taller than the space it is given, and the More link sits beside
@@ -45,7 +45,7 @@ class ErrorView extends StatelessWidget {
               if (entry != null)
                 TextButton(
                   onPressed: () =>
-                      open(Uri.parse('https://holebridge.app/errors#${code.toLowerCase()}')),
+                      open(Uri.parse('https://holebridge.loable.tech/errors#${code.toLowerCase()}')),
                   child: const Text('More'),
                 ),
             ],

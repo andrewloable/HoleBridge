@@ -16,6 +16,12 @@ function stdio() {
   const Pipe = require('bare-pipe')
   const stdin = new Pipe(0)
   const stdout = new Pipe(1)
+  // The OS closes the app's ends of both pipes however the app ended, a crash included. Exit then: left running, this
+  // process would keep the tunnel and its local ports open. It has nothing on disk to finish.
+  const exit = () => Bare.exit(0)
+  stdin.on('end', exit)
+  stdin.on('error', exit)
+  stdout.on('error', exit)
   return {
     write(buf) {
       stdout.write(buf)

@@ -40,8 +40,8 @@ class _MemoryBackend implements SecureBackend {
 // Test values only (docs/security.md), as in test/links/links_test.dart.
 const _key = '7KQM4X9TR';
 final _appKey = Uint8List.fromList(List<int>.generate(32, (i) => i));
-const _keyLink = 'https://holebridge.app/k#7KQM4X9TR.000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
-final _handoffLink = 'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.40123.192.0.2.10';
+const _keyLink = 'https://holebridge.loable.tech/k#7KQM4X9TR.000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+final _handoffLink = 'https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.40123.192.0.2.10';
 
 /// The text Add host shows for a link the app was opened with, and its button.
 const _confirmText = 'Add the host from this link?';
@@ -90,12 +90,12 @@ void main() {
     test('anything else is invalid with its catalog code', () {
       expect((actionFor('not a link') as InvalidLink).code, 'HB-KEY-INVALID');
       expect(
-        (actionFor('https://holebridge.app/k#7KQM4X9TR.${'F' * 64}') as InvalidLink).code,
+        (actionFor('https://holebridge.loable.tech/k#7KQM4X9TR.${'F' * 64}') as InvalidLink).code,
         'HB-APPKEY-INVALID',
         reason: 'the parse error names the code',
       );
       expect(
-        (actionFor('https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.65536.192.0.2.10') as InvalidLink).code,
+        (actionFor('https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.65536.192.0.2.10') as InvalidLink).code,
         'HB-KEY-INVALID',
         reason: 'a handoff fault has no code of its own',
       );
@@ -139,7 +139,7 @@ void main() {
       final app = await _pumpApp(tester);
       final addHostScreens = find.byType(AddHostScreen).evaluate().length;
 
-      app.links.add('https://holebridge.app/x#nothing');
+      app.links.add('https://holebridge.loable.tech/x#nothing');
       await _settle(tester);
 
       expect(find.text('HB-KEY-INVALID: Key is not valid'), findsOneWidget, reason: 'the error shows');
@@ -150,7 +150,7 @@ void main() {
   });
 
   group('platform declarations', () {
-    test('the Android manifest verifies https://holebridge.app/k and /h links (autoVerify)', () {
+    test('the Android manifest verifies https://holebridge.loable.tech/k and /h links (autoVerify)', () {
       final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
       final filters = RegExp(r'<intent-filter\b[^>]*>.*?</intent-filter>', dotAll: true).allMatches(manifest);
       final links = [
@@ -164,17 +164,17 @@ void main() {
       expect(filter, contains('android.intent.category.DEFAULT'));
       expect(filter, contains('android.intent.category.BROWSABLE'));
       expect(filter, contains('android:scheme="https"'));
-      expect(filter, contains('android:host="holebridge.app"'));
+      expect(filter, contains('android:host="holebridge.loable.tech"'));
       expect(filter, contains('android:pathPrefix="/k"'));
       expect(filter, contains('android:pathPrefix="/h"'));
     });
 
-    test('the iOS app declares the associated domain applinks:holebridge.app', () {
+    test('the iOS app declares the associated domain applinks:holebridge.loable.tech', () {
       final entitlements = File('ios/Runner/Runner.entitlements');
       expect(entitlements.existsSync(), isTrue, reason: 'ios/Runner/Runner.entitlements exists');
       final text = entitlements.readAsStringSync();
       expect(text, contains('<key>com.apple.developer.associated-domains</key>'));
-      expect(text, contains('<string>applinks:holebridge.app</string>'));
+      expect(text, contains('<string>applinks:holebridge.loable.tech</string>'));
       expect(
         File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync(),
         contains('CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'),

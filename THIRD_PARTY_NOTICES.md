@@ -360,7 +360,7 @@ license texts in the app (flutter_assets/NOTICES.Z).
 | cupertino_ui | 1.1.8 | BSD-3-Clause |
 | ffi | 2.2.0 | BSD-3-Clause |
 | ffi_leak_tracker | 0.1.2 | BSD-3-Clause |
-| flutter_pear_bare | 0.4.9 | MIT |
+| flutter_pear_bare | 0.4.16 | MIT |
 | flutter_secure_storage | 11.2.0 | BSD-3-Clause |
 | flutter_secure_storage_darwin | 0.4.3 | BSD-3-Clause |
 | flutter_secure_storage_linux | 3.0.3 | BSD-3-Clause |
@@ -451,7 +451,7 @@ they are listed because check-notices.js checks every hosted package in app/pubs
 
 ## Bare runtime (flutter_pear_bare)
 
-flutter_pear_bare 0.4.9 runs the engine worklet on each platform. Bare Kit 2.5.5 is bundled on
+flutter_pear_bare 0.4.16 runs the engine worklet on each platform. Bare Kit 2.5.5 is bundled on
 Android (libbare-kit.so, fetched at build time and checksum-pinned) and on iOS
 (BareKit.xcframework). The bare runtime is inside Bare Kit on Android and iOS. On desktop (macOS,
 Linux and Windows) the plugin does not bundle Bare Kit or the runtime: it fetches
@@ -475,24 +475,24 @@ Each license is the license field of the npm package at that version, and matche
 
 | Package | Version | License |
 |---|---|---|
-| bare-fs | 4.8.1 | Apache-2.0 |
+| bare-fs | 4.8.4 | Apache-2.0 |
 | bare-inspect | 3.1.4 | Apache-2.0 |
 | bare-path | 3.1.2 | Apache-2.0 |
-| bare-pipe | 4.3.1 | Apache-2.0 |
+| bare-pipe | 4.4.0 | Apache-2.0 |
 | bare-type | 1.1.0 | Apache-2.0 |
 | bare-url | 2.4.5 | Apache-2.0 |
-| fs-native-extensions | 1.5.1 | Apache-2.0 |
+| fs-native-extensions | 1.5.3 | Apache-2.0 |
 | quickbit-native | 2.4.8 | Apache-2.0 |
 | rabin-native | 2.0.0 | Apache-2.0 |
-| rocksdb-native | 3.18.0 | Apache-2.0 |
+| rocksdb-native | 3.19.3 | Apache-2.0 |
 | simdle-native | 1.3.9 | Apache-2.0 |
 | sodium-native | 5.1.0 | MIT |
 | udx-native | 1.20.7 | Apache-2.0 |
 
 ## Desktop worklet bundle (flutter_pear_bare pear-end.bundle)
 
-pear-end.bundle is the desktop Bare worklet for Linux, Windows and macOS. flutter_pear_bare 0.4.9
-ships a copy built with flutter_pear 0.4.9 (per its CHANGELOG), from that release's pear-end
+pear-end.bundle is the desktop Bare worklet for Linux, Windows and macOS. flutter_pear_bare 0.4.16
+ships a copy built with flutter_pear 0.4.16 (per its CHANGELOG), from that release's pear-end
 lockfile. The rows are that lockfile's non-dev packages, and each license is the one in flutter_pear's
 THIRD_PARTY_LICENSES file for the same version. These versions differ from the engine's (for example
 hyperdht 6.32.0 here, 6.34.1 in the engine). The bundle file itself is not checked against the
@@ -508,11 +508,11 @@ lockfile here.
 | bare-ansi-escapes | 2.2.3 | Apache-2.0 |
 | bare-assert | 1.2.0 | Apache-2.0 |
 | bare-events | 2.9.1 | Apache-2.0 |
-| bare-fs | 4.8.1 | Apache-2.0 |
+| bare-fs | 4.8.4 | Apache-2.0 |
 | bare-inspect | 3.1.4 | Apache-2.0 |
 | bare-module-resolve | 1.12.2 | Apache-2.0 |
 | bare-path | 3.1.2 | Apache-2.0 |
-| bare-pipe | 4.3.1 | Apache-2.0 |
+| bare-pipe | 4.4.0 | Apache-2.0 |
 | bare-semver | 1.1.0 | Apache-2.0 |
 | bare-stream | 2.13.3 | Apache-2.0 |
 | bare-type | 1.1.0 | Apache-2.0 |
@@ -525,11 +525,11 @@ lockfile here.
 | blind-relay | 1.6.1 | Apache-2.0 |
 | bogon | 1.3.0 | MIT |
 | codecs | 3.1.0 | MIT |
-| compact-encoding | 3.5.0 | Apache-2.0 |
+| compact-encoding | 3.6.0 | Apache-2.0 |
 | compact-encoding-bitfield | 1.1.0 | Apache-2.0 |
 | compact-encoding-net | 1.3.0 | Apache-2.0 |
 | core-coupler | 2.0.0 | Apache-2.0 |
-| corestore | 7.12.5 | MIT |
+| corestore | 7.16.1 | MIT |
 | debounceify | 1.1.0 | MIT |
 | device-file | 2.3.1 | Apache-2.0 |
 | dht-rpc | 6.27.0 | MIT |
@@ -538,16 +538,16 @@ lockfile here.
 | fast-fifo | 1.3.2 | MIT |
 | fd-lock | 2.2.0 | Apache-2.0 |
 | flat-tree | 1.13.0 | MIT |
-| fs-native-extensions | 1.5.1 | Apache-2.0 |
+| fs-native-extensions | 1.5.3 | Apache-2.0 |
 | generate-object-property | 2.0.0 | MIT |
 | generate-string | 1.0.1 | MIT |
 | hyperbee | 2.27.3 | MIT |
 | hyperblobs | 2.12.1 | Apache-2.0 |
-| hypercore | 11.36.1 | MIT |
+| hypercore | 11.40.3 | MIT |
 | hypercore-crypto | 3.7.0 | MIT |
 | hypercore-errors | 1.5.0 | Apache-2.0 |
 | hypercore-id-encoding | 1.3.0 | Apache-2.0 |
-| hypercore-storage | 3.3.1 | Apache-2.0 |
+| hypercore-storage | 3.4.0 | Apache-2.0 |
 | hyperdht | 6.32.0 | MIT |
 | hyperdht-address | 1.1.1 | Apache-2.0 |
 | hyperdrive | 13.3.4 | Apache-2.0 |
@@ -565,7 +565,7 @@ lockfile here.
 | noise-curve-ed | 2.1.0 | ISC |
 | noise-handshake | 4.2.0 | Apache-2.0 |
 | protocol-buffers-encodings | 1.2.0 | MIT |
-| protomux | 3.12.0 | MIT |
+| protomux | 3.13.1 | MIT |
 | protomux-wakeup | 2.9.0 | Apache-2.0 |
 | queue-tick | 1.0.1 | MIT |
 | quickbit-native | 2.4.8 | Apache-2.0 |
@@ -580,7 +580,7 @@ lockfile here.
 | require-addon | 1.2.0 | Apache-2.0 |
 | resolve-reject-promise | 1.1.0 | MIT |
 | resource-on-exit | 1.0.0 | Apache-2.0 |
-| rocksdb-native | 3.18.0 | Apache-2.0 |
+| rocksdb-native | 3.19.3 | Apache-2.0 |
 | safety-catch | 1.0.3 | MIT |
 | same-data | 1.0.0 | MIT |
 | scope-lock | 1.2.4 | Apache-2.0 |
@@ -657,9 +657,9 @@ copies it into the Flutter app.
 | liburl | commit c00e0d7 | Apache-2.0 | bare-url 2.4.5 (bare runtime) | liburl-c00e0d7 |
 | libuv | 1.51.0 | MIT | fs-native-extensions and rocksdb-native (native addons) | libuv-1.51.0 |
 | RocksDB | 10.5.1 | Apache-2.0 (the GPL-2.0-only option is not taken), LevelDB code BSD-3-Clause, xxHash BSD-2-Clause | rocksdb-native (native addon) | rocksdb-10.5.1 |
-| librocksdb | commit f3db3b1 | Apache-2.0 | rocksdb-native | librocksdb-f3db3b1 |
+| librocksdb | commit 94d4ba2 | Apache-2.0 | rocksdb-native | librocksdb-94d4ba2 |
 | libjstl | commit d08e05c | Apache-2.0 | quickbit-native | libjstl-d08e05c |
-| libjstl | commit 7e31e67 | Apache-2.0 | rocksdb-native | libjstl-7e31e67 |
+| libjstl | commit 7777016 | Apache-2.0 | rocksdb-native | libjstl-7777016 |
 | libjstl | commit 098664c | Apache-2.0 | sodium-native, simdle-native, udx-native | libjstl-098664c |
 | libquickbit | commit 5ecf908 | Apache-2.0 | quickbit-native | libquickbit-5ecf908 |
 | librabin | commit 2e4f70b | Apache-2.0 | rabin-native | librabin-2e4f70b |

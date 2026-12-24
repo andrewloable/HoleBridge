@@ -49,14 +49,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
             <!-- Key links (/k) and TV handoff links (/h) open the app (docs/cli.md#hosting). autoVerify
-                 checks the domain's assetlinks.json, so no other app can claim these links. The domain is
-                 the placeholder holebridge.app until before the first store release (decisions Q8). -->
+                 checks the domain's assetlinks.json, so no other app can claim these links (decisions D50). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="https" android:host="holebridge.app" android:pathPrefix="/k"/>
-                <data android:scheme="https" android:host="holebridge.app" android:pathPrefix="/h"/>
+                <data android:scheme="https" android:host="holebridge.loable.tech" android:pathPrefix="/k"/>
+                <data android:scheme="https" android:host="holebridge.loable.tech" android:pathPrefix="/h"/>
             </intent-filter>
             <!-- The app_links plugin hands the links to Dart (lib/src/links/incoming_links.dart). Flutter's
                  own deep linking would also push each link as a route, so it is off. -->

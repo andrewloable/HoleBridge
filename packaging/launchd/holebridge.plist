@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   HoleBridge host, started at boot. A LaunchDaemon: install it as described in docs/install.md, as
-  /Library/LaunchDaemons/app.holebridge.host.plist (owner root:wheel, mode 0644).
+  /Library/LaunchDaemons/tech.loable.holebridge.host.plist (owner root:wheel, mode 0644).
 
   The config directory is /var/db/holebridge: owned by the _holebridge user, mode 0700, as the host requires.
   host.json, app.key and the control socket live there. No key is set in this file, on the command line or in
@@ -16,7 +16,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>app.holebridge.host</string>
+	<string>tech.loable.holebridge.host</string>
 
 	<key>ProgramArguments</key>
 	<array>

@@ -31,7 +31,7 @@ each build. A release build leaves out the dev-only plugin `integration_test`, s
 after that fails with "package dev.flutter.plugins.integration_test does not exist" until
 `flutter build apk --release` runs again. `./gradlew assembleDebug` is not affected.
 
-R8 keeps the VPN JNI binding `app.holebridge.holebridge.vpn.TunNative` and its native methods, as
+R8 keeps the VPN JNI binding `tech.loable.holebridge.vpn.TunNative` and its native methods, as
 set in `android/app/proguard-rules.pro`. The native library looks them up by name.
 
 ## VPN mode end to end (Android emulator)

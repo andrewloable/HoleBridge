@@ -35,12 +35,13 @@ jobs:
       - name: Create the service user
         run: |
           id holebridge >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin holebridge
-      # verify exits non-zero on errors and prints warnings (for example an unknown directive) without failing,
-      # so any output fails the job too.
+      # verify exits non-zero on errors and prints warnings (for example an unknown directive) without failing, so a
+      # line about our unit fails the job too. It also reads units of the machine, whose warnings are not ours.
       - name: Verify the unit
         run: |
           out=$(systemd-analyze verify packaging/systemd/holebridge.service 2>&1) || { echo "$out"; exit 1; }
-          test -z "$out" || { echo "$out"; exit 1; }
+          echo "$out"
+          ! grep -F holebridge <<<"$out"
 
   launchd-plist:
     name: launchd plist (macOS)

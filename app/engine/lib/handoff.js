@@ -11,7 +11,7 @@ const keys = require('./keys.js')
 // The format version of the link and of the box plaintext (docs/architecture.md, "Formats").
 const VERSION = 1
 // The link's base. The domain is a placeholder (owner decision); parseLink accepts any https host.
-const BASE = 'https://holebridge.app'
+const BASE = 'https://holebridge.loable.tech'
 // Bounds of the listener: one box of at most 1 KiB, 5 s to send it, at most 4 connections at once, and a
 // code that lives 5 minutes.
 const BOX_MAX = 1024

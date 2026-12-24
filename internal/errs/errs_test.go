@@ -87,7 +87,7 @@ func TestErrorOmitsEmptyProblem(t *testing.T) {
 
 func TestFormatIsFourLinesEndingWithDocsAnchor(t *testing.T) {
 	defer failOnPanic(t)
-	out := Format(E("HB-CONFIG-PERMS", "mode 0644", nil), "https://holebridge.app/errors")
+	out := Format(E("HB-CONFIG-PERMS", "mode 0644", nil), "https://holebridge.loable.tech/errors")
 	lines := strings.Split(out, "\n")
 	if len(lines) != 4 {
 		t.Fatalf("Format has %d lines, want 4:\n%s", len(lines), out)

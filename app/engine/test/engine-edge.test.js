@@ -26,7 +26,7 @@ const TEST_KEY = '7KQ-M4X-9TR'
 const ZERO_APP_KEY = b4a.alloc(32)
 
 // A handoff link that parses (lib/handoff.js parseLink). No case below sends it: each one fails before the send.
-const LINK = handoff.encodeLink('https://holebridge.app', {
+const LINK = handoff.encodeLink('https://holebridge.loable.tech', {
   publicKey: 'ab'.repeat(32),
   secret: 'cd'.repeat(16),
   port: 4242,

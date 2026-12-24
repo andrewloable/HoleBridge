@@ -51,7 +51,7 @@ String _hex(Uint8List bytes) => [for (final b in bytes) b.toRadixString(16).padL
 
 final _appKeyHex = _hex(_appKey);
 
-// The handoff link of a TV: https://holebridge.app/h#1.<public key>.<secret>.<port>.<addresses>, where the
+// The handoff link of a TV: https://holebridge.loable.tech/h#1.<public key>.<secret>.<port>.<addresses>, where the
 // public key is 64 hex digits and the secret 32 (docs/architecture.md). Each secret is a test value. The
 // screen is given two links in turn, so the check covers the second one too.
 final _publicKeyHex = List.filled(32, 'b3').join();
@@ -59,7 +59,7 @@ final _secretHex = List.filled(16, 'c7').join();
 final _secretHex2 = List.filled(16, 'd9').join();
 
 String _handoffLink(String secretHex) =>
-    'https://holebridge.app/h#1.$_publicKeyHex.$secretHex.49152.192.0.2.10';
+    'https://holebridge.loable.tech/h#1.$_publicKeyHex.$secretHex.49152.192.0.2.10';
 
 final _link = _handoffLink(_secretHex);
 final _link2 = _handoffLink(_secretHex2);

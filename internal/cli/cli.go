@@ -17,7 +17,7 @@ import (
 )
 
 // errorsURL is the errors page each error's More line links to (docs/cli.md, exit codes).
-const errorsURL = "https://holebridge.app/errors"
+const errorsURL = "https://holebridge.loable.tech/errors"
 
 // helpText is printed by --help. It lists the commands of docs/cli.md#commands. The relay commands are left out: they
 // work, but the relay is not part of the first release (docs/decisions.md, D42).

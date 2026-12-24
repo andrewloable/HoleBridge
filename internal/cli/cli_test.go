@@ -13,7 +13,7 @@ import (
 )
 
 // docsURL is the errors page the More line links to (docs/cli.md, exit codes).
-const docsURL = "https://holebridge.app/errors"
+const docsURL = "https://holebridge.loable.tech/errors"
 
 // helpCommands are the commands of docs/cli.md#commands, as --help must list them.
 var helpCommands = []string{

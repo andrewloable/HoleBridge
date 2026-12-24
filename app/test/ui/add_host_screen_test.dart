@@ -53,9 +53,9 @@ final _appKey = Uint8List.fromList(List<int>.generate(32, (i) => i));
 const _key = '7KQM4X9TR';
 const _otherKey = 'HJKMNPQRS';
 const _typedKey = '7kq-m4x-9tr';
-final _validLink = buildKeyLink('https://holebridge.app', _key, _appKey);
+final _validLink = buildKeyLink('https://holebridge.loable.tech', _key, _appKey);
 // A key link with no application key after the dot.
-final _invalidLink = 'https://holebridge.app/k#$_key';
+final _invalidLink = 'https://holebridge.loable.tech/k#$_key';
 
 const _hostScreenKey = Key('host-screen-stub');
 const _fakeScanKey = Key('fake-scanner-read');
@@ -158,7 +158,7 @@ void main() {
     // With a host stored, iOS has asked already.
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(_app(screen));
-    _clipboard(tester, buildKeyLink('https://holebridge.app', _otherKey, _appKey));
+    _clipboard(tester, buildKeyLink('https://holebridge.loable.tech', _otherKey, _appKey));
     await tester.tap(find.text('Paste link'));
     await _settle(tester);
     expect(find.textContaining('iOS asks for permission next'), findsNothing);
@@ -342,7 +342,7 @@ void main() {
   });
 
   testWidgets("a TV's code, scanned twice or pasted, goes to the send screen and adds no host", (tester) async {
-    final link = 'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.40123.192.0.2.10';
+    final link = 'https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.40123.192.0.2.10';
     final host = _answeringEngine();
     final store = HostStore(_MemoryBackend());
     final controller = await _started(host, store);
@@ -512,7 +512,7 @@ void main() {
     final host = _answeringEngine();
     final store = HostStore(_MemoryBackend());
     final controller = await _started(host, store);
-    _clipboard(tester, 'https://holebridge.app/k#$_key.${'a' * 63}');
+    _clipboard(tester, 'https://holebridge.loable.tech/k#$_key.${'a' * 63}');
 
     await tester.pumpWidget(
       _app(AddHostScreen(controller: controller, store: store, hostScreenBuilder: _hostScreenStub)),
@@ -523,7 +523,7 @@ void main() {
     expect(find.textContaining('HB-APPKEY-INVALID'), findsOneWidget);
     expect(find.textContaining('HB-KEY-INVALID'), findsNothing);
     final text = _shownText(tester);
-    expect(text, isNot(contains('holebridge.app')), reason: 'the link is never shown');
+    expect(text, isNot(contains('holebridge.loable.tech')), reason: 'the link is never shown');
     expect(text, isNot(contains(_key.toLowerCase())), reason: 'the key is never shown');
     expect(await store.hosts(), isEmpty);
     expect(host.requestsOf<ConnectRequest>(), isEmpty);
@@ -590,7 +590,7 @@ void main() {
     await tester.tap(find.text('Scan QR'));
     await _settle(tester);
     readCode!(_validLink);
-    readCode!(buildKeyLink('https://holebridge.app', _otherKey, _appKey));
+    readCode!(buildKeyLink('https://holebridge.loable.tech', _otherKey, _appKey));
     await _settle(tester);
 
     expect(host.requestsOf<ConnectRequest>(), hasLength(1));

@@ -25,17 +25,17 @@ install -d "$pkg/DEBIAN" "$pkg/opt" "$pkg/usr/bin" "$pkg/usr/share/applications"
 cp -R "$bundle" "$pkg/opt/holebridge-app"
 ln -s /opt/holebridge-app/holebridge "$pkg/usr/bin/holebridge-app"
 install -m 644 "$root/app/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png" \
-  "$pkg/usr/share/icons/hicolor/512x512/apps/app.holebridge.holebridge.png"
+  "$pkg/usr/share/icons/hicolor/512x512/apps/tech.loable.holebridge.png"
 cat "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" > "$pkg/usr/share/doc/holebridge-app/copyright"
-cat > "$pkg/usr/share/applications/app.holebridge.holebridge.desktop" <<'DESKTOP'
+cat > "$pkg/usr/share/applications/tech.loable.holebridge.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=HoleBridge
 Comment=Reach the services of your home server
 Exec=holebridge-app
-Icon=app.holebridge.holebridge
+Icon=tech.loable.holebridge
 Categories=Network;
-StartupWMClass=app.holebridge.holebridge
+StartupWMClass=tech.loable.holebridge
 DESKTOP
 # A Debian version sorts "1.0.0~rc.1" before "1.0.0".
 cat > "$pkg/DEBIAN/control" <<CONTROL

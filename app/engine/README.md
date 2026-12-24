@@ -34,7 +34,8 @@ loads. On desktop, stdout carries the IPC frames, so one stray log line would co
 Frames cross the channel as a 4-byte big-endian length and then the frame bytes. On mobile the
 channel is `BareKit.IPC`. Desktop has no `BareKit`, so `index.js` uses this process's own stdin and
 stdout through `bare-pipe`. `test/desktop-stdio.js` runs the engine that way and checks its replies:
-stdout carries exactly one frame per frame the engine is sent that it answers, and nothing else.
+stdout carries exactly one frame per frame the engine is sent that it answers, and nothing else. When stdin
+ends, the app is gone, so the engine exits; otherwise a crashed app would leave its tunnel open.
 
 ## Native addons
 
@@ -50,7 +51,7 @@ for the build host only, so this works for macOS arm64 (checked by the desktop s
 writes them to `app/android/app/src/main/jniLibs/`, one per ABI (arm64-v8a, armeabi-v7a, x86_64).
 Both are git-ignored. Their names carry the versions, so they sit beside the ones flutter_pear_bare
 ships. `EngineHost` starts this bundle on Android and iOS and writes no addon file there.
-flutter_pear_bare 0.4.15 and older ignore `bundlePath` on mobile, so the engine starts on a device only
-with a release that honours it.
+This needs flutter_pear_bare 0.4.16 or newer: older releases ignore `bundlePath` on mobile.
 
-**iOS.** `EngineHost` picks the same bundle, but nothing links its addons into the app yet.
+**iOS.** `EngineHost` starts the same bundle. Its addons are xcframeworks in `app/ios/EngineAddons/`
+(git-ignored), which `tool/embed_ios_addons.sh` puts into the app's Frameworks folder during the Xcode build.

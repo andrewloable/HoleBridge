@@ -206,7 +206,7 @@ never downgrades a known web kind. Detected kinds persist across restarts.
 **Refined 2026-10-10:** `holebridge host` and `holebridge share` print the key block (the `Key:` line, the QR code and the link) only when stdout is a terminal. When stdout is a file, a pipe, the journal or docker logs, they print their other banner lines and one line that says how to show the key. `holebridge key` always prints it. Why: the link carries the application key (D35), and services send stdout to a log ([security.md](security.md#rules-for-implementers)). See [cli.md](cli.md#hosting), the Hosting section. The terminal check is the standard library's character-device check, so `/dev/null` counts as a terminal and keeps nothing.
 
 `holebridge host`, `holebridge key` and `holebridge share` print the key, a terminal QR code and
-`https://holebridge.app/k#KEY.APPKEY`, which carries both halves of the key (D35). The fragment
+`https://holebridge.loable.tech/k#KEY.APPKEY`, which carries both halves of the key (D35). The fragment
 never reaches the web server. The link opens the app, or a static page that sends you to the store.
 Typing the 9 symbols works once the app holds the application key; a TV gets the host from a
 phone instead (D36).
@@ -702,6 +702,13 @@ The link of `holebridge share` goes to guests. With the deployment's application
 every key of the deployment after the share ended. So a share draws a random one that dies with it, as a scoped key has
 its own (D44). The cost: the 9 symbols alone do not open a share, not even on the owner's devices.
 
+## D50. The domain is `holebridge.loable.tech` — Decided 2026-12-24
+
+It serves the install script, the key link page and the docs, as static files only. It is a subdomain of a domain the
+owner has, so there is nothing to register or renew for the project alone. The app IDs are the domain written backwards,
+`tech.loable.holebridge`, on every platform, and can never change after the first store release. A key link is 107
+characters long with a 9-symbol key.
+
 ## Open questions
 
 | # | Question | Recommendation | Settled by |
@@ -713,7 +720,7 @@ its own (D44). The cost: the 9 symbols alone do not open a share, not even on th
 | Q5 | A headless client in the Go binary (`holebridge connect`) for servers and scripts? | pears-go already has the transport, but the app role would need a Go implementation too; add when asked | Owner |
 | Q6 | Several relay servers sharing one relay key, for redundancy? | Test with the relay work | M2 |
 | Q7 | Should the project run a public relay? | **Settled:** no public relay: cost, abuse and a party in the middle. Relays are owner-run (D7), and out of the first release (D42) | Owner, 2026-12-23 |
-| Q8 | Which domain hosts the install script, the key link page and the docs? `holebridge.app` is a placeholder. | Register one short domain for all three; static hosting only | Owner, before M2 |
+| Q8 | Which domain hosts the install script, the key link page and the docs? | **Settled (D50):** `holebridge.loable.tech`, static hosting only | Owner, 2026-12-24 |
 | Q9 | Will Play accept HoleBridge under its `VpnService` policy (D37)? | Declare it early; if refused, ship VPN mode in the GitHub Releases APK only | M2 |
 | Q10 | Do scoped keys join the MVP as its minimum access-control floor? | **Settled:** yes, and with them expiring keys, host identity, PIN and strong keys (D44 to D48): all of M4 ships in the first release | Owner, 2026-12-23 |
 | Q11 | Where does pears-go live? | **Settled (D32):** in this repo | Owner, 2026-10-08 |

@@ -11,20 +11,20 @@ const fs = require('fs')
 const path = require('path')
 const QRCode = require('qrcode')
 
-// Test values only. A 9-symbol key and a 64-digit lowercase hex application key make the 99-character
+// Test values only. A 9-symbol key and a 64-digit lowercase hex application key make the 107-character
 // key link that the host prints as a QR code (docs/security.md, the application key).
-const KEY_LINK = 'https://holebridge.app/k#7KQM4X9TR.' + '0123456789abcdef'.repeat(4)
+const KEY_LINK = 'https://holebridge.loable.tech/k#7KQM4X9TR.' + '0123456789abcdef'.repeat(4)
 
 const TEXTS = [
   'HB',
   '7KQ-M4X-9TR',
-  'https://holebridge.app/k#7KQM4X9TR',
+  'https://holebridge.loable.tech/k#7KQM4X9TR',
   KEY_LINK,
   'The quick brown fox jumps over the lazy dog',
   '0123456789'.repeat(4),
   'hello, world',
   'a',
-  'https://holebridge.app/h#7KQM4X9TR',
+  'https://holebridge.loable.tech/h#7KQM4X9TR',
   'ABCDEFGHIJ'.repeat(30),
 ]
 
@@ -67,7 +67,7 @@ function byteCapacityV40(level) {
 }
 
 function main() {
-  if (!/^https:\/\/holebridge\.app\/k#[0-9ABCDEFGHJKMNPQRSTVWXYZ]{9}\.[0-9a-f]{64}$/.test(KEY_LINK)) throw new Error('key link is not in the documented format')
+  if (!/^https:\/\/holebridge\.loable\.tech\/k#[0-9ABCDEFGHJKMNPQRSTVWXYZ]{9}\.[0-9a-f]{64}$/.test(KEY_LINK)) throw new Error('key link is not in the documented format')
 
   const cases = TEXTS.map((text) => ({ text, ...symbol(text, 'M') }))
   const levels = { text: KEY_LINK }

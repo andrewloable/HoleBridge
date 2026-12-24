@@ -40,7 +40,7 @@ dependencies:
   app_links: 7.2.2
 
   # Bare Kit worklet bindings (D34). Exact pin, no caret range.
-  flutter_pear_bare: 0.4.9
+  flutter_pear_bare: 0.4.16
 
   # Platform secure storage for hosts, application keys and per-host state (docs/security.md rule 4).
   # Exact pin, no caret range.

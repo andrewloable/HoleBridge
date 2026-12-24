@@ -198,7 +198,7 @@ D36). Both ends are the HoleBridge app: the app engine on each side, no host inv
 
 1. **The TV shows a code.** **Add from phone** makes the TV's engine generate a one-time X25519 key
    pair and a one-time 16-byte secret, and listen on a TCP port on its LAN addresses. The TV shows a
-   QR code with a link, `https://holebridge.app/h#...`, carrying the public key, the secret, its LAN
+   QR code with a link, `https://holebridge.loable.tech/h#...`, carrying the public key, the secret, its LAN
    addresses and the port. As with the key link, the part after `#` never reaches a web server.
 2. **The phone scans it.** The phone's camera or the app's scanner opens the link in the app, and
    the user picks one of the hosts the phone holds.
@@ -220,7 +220,7 @@ D36). Both ends are the HoleBridge app: the app engine on each side, no host inv
   or it came from another TV.
 
 **Formats (proposed until M2 commits `spec/vectors/handoff.json`):**
-- **The TV's link:** `https://holebridge.app/h#1.<public key>.<secret>.<port>.<addresses>`. `1` is
+- **The TV's link:** `https://holebridge.loable.tech/h#1.<public key>.<secret>.<port>.<addresses>`. `1` is
   the format version; the public key is 64 lowercase hex digits and the secret 32; the port is
   decimal; the addresses are the TV's IPv4 LAN addresses, comma-separated.
 - **The box's plaintext,** compact-encoded in this order: `version` (uint, `1`), `secret`

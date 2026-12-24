@@ -49,7 +49,7 @@ func checkSymbol(t *testing.T, c *Code, want qrSymbol) {
 	}
 }
 
-// Case 1: the 10 texts at level M, one of them a 99-character key link, each encode to the vector's
+// Case 1: the 10 texts at level M, one of them a 107-character key link, each encode to the vector's
 // version, mask and matrix.
 func TestEncodeMatchesVectorsAtM(t *testing.T) {
 	var v qrVectors

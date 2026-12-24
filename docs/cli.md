@@ -10,7 +10,7 @@ The Go binary `holebridge` hosts services. Connecting to a host is the app's job
 On the machine with the services, either:
 
 ```sh
-curl -fsSL https://holebridge.app/install.sh | sh
+curl -fsSL https://holebridge.loable.tech/install.sh | sh
 ```
 
 The script detects the OS and architecture, downloads the release archive, checks its checksum, and
@@ -49,8 +49,8 @@ whose output goes to your terminal, not to the log.
 - **Upgrading:** run the same install command again, or pull the new image. Check the result with
   `holebridge --version`.
 
-The domain `holebridge.app` and the image path above are placeholders until the project registers
-them (decisions Q8).
+The install script works once the site at `holebridge.loable.tech` is online ([decisions](decisions.md) D50). The
+image path above is a placeholder until the project registers it.
 
 ### Install script options
 
@@ -139,7 +139,7 @@ CI fails on any `HB-` code missing from it. Example:
 error HB-CONFIG-PERMS: host.json can be read by other users (mode 0644).
   The file holds the host key.
   Fix: chmod 600 ~/.config/holebridge/host.json
-  More: https://holebridge.app/errors#hb-config-perms
+  More: https://holebridge.loable.tech/errors#hb-config-perms
 ```
 
 ### Targets
@@ -172,7 +172,7 @@ Hosting 4 services: dns (udp), jellyfin (http), ssh (tcp), web (https)
 Key: 7KQ-M4X-9TR
      ▄▄▄▄▄▄▄ ▄▄ ▄▄▄▄▄▄▄
      █ ▄▄▄ █ ▄█ █ ▄▄▄ █      Scan with your phone, or open:
-     █ ███ █ ▀▄ █ ███ █      https://holebridge.app/k#7KQM4X9TR.<application key>
+     █ ███ █ ▀▄ █ ███ █      https://holebridge.loable.tech/k#7KQM4X9TR.<application key>
      ▀▀▀▀▀▀▀ ▀▀ ▀▀▀▀▀▀▀
 LAN: listening on 192.168.1.10
 Internet: reachable (NAT: consistent)
@@ -189,8 +189,8 @@ key block the line `The key, QR code and link are not shown because stdout is no
 rule, and its hint says to run it in a terminal, since its temporary key is not kept.
 
 **The QR code and link carry both halves of the key after the `#`:** the 9 symbols and the
-deployment's application key (`https://holebridge.app/k#7KQM4X9TR.<application key>`). Browsers
-never send that part to the web server, so holebridge.app never sees either. Share the QR code and
+deployment's application key (`https://holebridge.loable.tech/k#7KQM4X9TR.<application key>`). Browsers
+never send that part to the web server, so holebridge.loable.tech never sees either. Share the QR code and
 the link only with people you trust. Opening the link:
 
 - opens the app with the key filled in, if the app is installed; the host is added when you tap

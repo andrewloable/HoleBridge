@@ -22,7 +22,7 @@
 # must have a row. A missing or unlisted directory exits 1.
 #
 # Each text gets a flat name: its path below the source root, with "/" as "__" and "@" as "-", for
-# example static__v8-14.8.178.31__LICENSE, native-addons__bare-fs-4.8.1__LICENSE or
+# example static__v8-14.8.178.31__LICENSE, native-addons__bare-fs-4.8.4__LICENSE or
 # engine__bare-fs-4.8.3__LICENSE.
 set -eu
 
@@ -57,7 +57,7 @@ put() {
 [ -d "$app_dir/licenses" ] || fail "missing $app_dir/licenses"
 for f in bare-kit-2.5.5/LICENSE bare-kit-2.5.5/NOTICE \
   bare-runtime-1.30.3/LICENSE bare-runtime-1.30.3/NOTICE \
-  flutter_pear-0.4.9/THIRD_PARTY_LICENSES flutter_pear-0.4.9/NOTICE; do
+  flutter_pear-0.4.16/THIRD_PARTY_LICENSES flutter_pear-0.4.16/NOTICE; do
   [ -s "$app_dir/licenses/$f" ] || fail "missing vendored text: licenses/$f"
 done
 for d in "$app_dir"/licenses/native-addons/*/ "$app_dir"/licenses/bare-builtins/*/; do

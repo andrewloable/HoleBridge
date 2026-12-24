@@ -941,21 +941,36 @@ func TestTwoShareRunsPrintDifferentKeys(t *testing.T) {
 }
 
 // Case 8: a LAN port that another program holds makes host exit 1 with HB-LAN-PORT-IN-USE and its fix, and the host
-// does not keep running with the port taken. The command runs through the default runner, which binds the LAN port.
+// does not keep running with the port taken. The program holds it on IPv4 only, which macOS and Windows hide from a
+// socket for IPv4 and IPv6 together. The command runs through the default runner, which binds the LAN port.
 // Against the stub the command returns "not implemented" at once; a host that ignores the taken port blocks until
 // the deadline, and the test then ends it and fails.
 func TestHostExitsOneWhenLANPortIsInUse(t *testing.T) {
+	t.Run("lan.port", func(t *testing.T) {
+		occupant, err := net.Listen("tcp4", "0.0.0.0:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		t.Cleanup(func() { occupant.Close() })
+		// The discovery port is picked too, so that the host never binds the default UDP 27420 that another run may hold.
+		hostExitsOnTakenPort(t, freeUDPPort(t), occupant.Addr().(*net.TCPAddr).Port)
+	})
+	t.Run("lan.discoveryPort", func(t *testing.T) {
+		occupant, err := net.ListenPacket("udp4", "0.0.0.0:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		t.Cleanup(func() { occupant.Close() })
+		hostExitsOnTakenPort(t, occupant.LocalAddr().(*net.UDPAddr).Port, freeTCPPort(t))
+	})
+}
+
+func hostExitsOnTakenPort(t *testing.T, discoveryPort, port int) {
+	t.Helper()
 	tn := hyperdht.NewTestnet(t, testnetSize)
 	useTestnet(t, tn)
-	occupant, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	t.Cleanup(func() { occupant.Close() })
-	port := occupant.Addr().(*net.TCPAddr).Port
 	dir := shortDir(t)
-	// The discovery port is picked too, so that the host never binds the default UDP 27420 that another run may hold.
-	writeHostJSON(t, dir, `{"key":"7KQ-M4X-9TR","lan":{"discoveryPort":`+strconv.Itoa(freeUDPPort(t))+`,"port":`+strconv.Itoa(port)+`}}`)
+	writeHostJSON(t, dir, `{"key":"7KQ-M4X-9TR","lan":{"discoveryPort":`+strconv.Itoa(discoveryPort)+`,"port":`+strconv.Itoa(port)+`}}`)
 	_, appKey, _ := vectors(t)
 	writeAppKey(t, dir, appKey)
 	ctx, cancel := context.WithCancel(context.Background())

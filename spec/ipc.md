@@ -12,7 +12,7 @@ from this spec, this spec governs.
 ## Transport
 
 - One frame per flutter_pear_bare message. The frame starts at its type. flutter_pear_bare puts a
-  4-byte big-endian length before each frame in the byte stream; this was read in flutter_pear_bare 0.4.9.
+  4-byte big-endian length before each frame in the byte stream; this was read in flutter_pear_bare 0.4.16.
 - On desktop the frames travel on the worklet's stdout, so the engine sends `console.*` to stderr
   (`app/engine/index.js`). A frame that does not decode exactly is `HB-IPC-DESYNC`: Dart treats it as
   fatal and restarts the worklet.

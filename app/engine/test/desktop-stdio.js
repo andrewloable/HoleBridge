@@ -7,6 +7,7 @@
 
 const { spawn } = require('node:child_process')
 const path = require('node:path')
+const ipc = require('../lib/ipc.js')
 
 const root = path.join(__dirname, '..')
 const bare = path.join(root, 'node_modules', '.bin', 'bare')
@@ -95,7 +96,38 @@ async function main() {
   console.log(`ok desktop IPC: ${input.length} bytes in, ${frames.length} replies out over stdin and stdout`)
 }
 
-main().catch((err) => {
+// When the app is gone, however it ended, the OS closes its end of the engine's stdin. The engine must then exit: left
+// running, it would keep the tunnel and its local ports open. The connect makes it search for a host, which would keep
+// the process alive, and stdout stays open, so nothing but the end of stdin can stop it.
+async function exitsWithTheApp() {
+  const child = spawn(bare, [path.join(root, 'index.js')], {
+    cwd: root,
+    detached: true,
+    stdio: ['pipe', 'pipe', 'inherit']
+  })
+  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve(code ?? signal)))
+  const replied = new Promise((resolve) => child.stdout.once('data', resolve))
+  const lan = { addresses: [], port: 0, discoveryPort: 0 }
+  const connect = { host: 'x', key: '7KQ-M4X-9TR', appKey: Buffer.alloc(32, 1), lan, ports: [], bind: '127.0.0.1', identity: '', pin: '' }
+  try {
+    child.stdin.write(frame(ipc.encode({ name: 'testnet', id: 1, body: { bootstrap: ['127.0.0.1:9'] } })))
+    child.stdin.write(frame(ipc.encode({ name: 'connect', id: 2, body: connect })))
+    await replied
+    await sleep(500)
+    child.stdin.end()
+    const code = await Promise.race([exited, sleep(5000).then(() => 'still running')])
+    if (code !== 0) throw new Error(`the engine must exit with code 0 when its stdin ends, got: ${code}`)
+  } finally {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+    } catch {
+      // The group already exited, so there is nothing left to stop.
+    }
+  }
+  console.log('ok desktop IPC: the engine exits when the app is gone')
+}
+
+main().then(exitsWithTheApp).then(() => process.exit(0), (err) => {
   console.error(err.message)
   process.exit(1)
 })

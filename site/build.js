@@ -8,8 +8,7 @@
 //   errors/index.html                       rendered from spec/errors.json: one section per code, id = lowercase code
 //
 // The errors page reuses the one inline <style> block of site/index.html, so the sha256 hash that
-// _headers already lists covers it. The page has no script. The domain is a placeholder until the
-// owner decides Q8 (docs/decisions.md), so nothing here writes a domain. Each build deletes the
+// _headers already lists covers it. The page has no script. Nothing here writes a domain. Each build deletes the
 // output directory first. Publishing site/dist is not done by this script.
 'use strict'
 

@@ -11,7 +11,7 @@ import 'tray.dart';
 
 /// The app's own identifier: the bundle and application id on macOS and Linux, and the name of the login entry and of the
 /// single-instance lock.
-const desktopAppId = 'app.holebridge.holebridge';
+const desktopAppId = 'tech.loable.holebridge';
 
 /// The app window. From the first listener of [closeRequests] on, the close button no longer closes it.
 class AppWindow with WindowListener implements DesktopWindow {

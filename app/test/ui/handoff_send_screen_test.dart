@@ -52,7 +52,7 @@ const _keyGarage = 'HJKMNPQRS';
 // and one LAN address. A test value only.
 final _tvPublicKeyHex = List.filled(32, '3c').join();
 final _secretHex = List.filled(16, 'a5').join();
-final _link = 'https://holebridge.app/h#1.$_tvPublicKeyHex.$_secretHex.49152.192.168.1.20';
+final _link = 'https://holebridge.loable.tech/h#1.$_tvPublicKeyHex.$_secretHex.49152.192.168.1.20';
 
 // The texts the screen shows. The success and refusal texts come from the task's design; the no-host text is
 // the wording chosen for this screen.

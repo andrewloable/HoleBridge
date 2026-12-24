@@ -447,7 +447,7 @@ func TestLogCheck_ShareProcessLogsNoSecret(t *testing.T) {
 	share.stop()
 
 	stdout := share.out.String()
-	if strings.Contains(stdout, "https://holebridge.app/k#") {
+	if strings.Contains(stdout, "https://holebridge.loable.tech/k#") {
 		t.Fatalf("share printed a key link to a pipe")
 	}
 	for _, line := range strings.Split(stdout, "\n") {
@@ -461,7 +461,7 @@ func TestLogCheck_ShareProcessLogsNoSecret(t *testing.T) {
 	secrets := []logcheck.Secret{logcheck.Bytes("application key", appKey[:])}
 	logcheck.Assert(t, "share stdout", stdout, secrets...)
 	logcheck.Assert(t, "share stderr", share.errb.String(), secrets...)
-	if strings.Contains(share.errb.String(), "https://holebridge.app/k#") {
+	if strings.Contains(share.errb.String(), "https://holebridge.loable.tech/k#") {
 		t.Fatalf("share wrote a key link to stderr")
 	}
 }

@@ -87,7 +87,7 @@ other**.
   `spec/vectors/`.
 - **Written as 64 lowercase hex digits** everywhere: the `app.key` file (followed by a newline),
   `holebridge app-key` output and `--set`, and the QR code and link
-  (`https://holebridge.app/k#<9 symbols>.<64 hex digits>`).
+  (`https://holebridge.loable.tech/k#<9 symbols>.<64 hex digits>`).
 
 What it gives, stated exactly:
 

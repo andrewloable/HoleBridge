@@ -129,7 +129,7 @@ void main() {
 
   group('application key and port rules', () {
     test('an uppercase application key throws HB-APPKEY-INVALID with detail uppercase', () {
-      final error = thrownBy('https://holebridge.app/k#7KQM4X9TR.${'F' * 64}');
+      final error = thrownBy('https://holebridge.loable.tech/k#7KQM4X9TR.${'F' * 64}');
       expect(error, isA<FormatException>());
       expect(
         (error as FormatException).message,
@@ -140,7 +140,7 @@ void main() {
     test('ports 1 and 65535 are valid handoff ports', () {
       for (final port in [1, 65535]) {
         expect(
-          parseAppLink('https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.$port.192.0.2.10'),
+          parseAppLink('https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.$port.192.0.2.10'),
           isA<HandoffLink>().having((link) => link.port, 'port', port),
         );
       }
@@ -148,7 +148,7 @@ void main() {
 
     test('port 65536 throws FormatException', () {
       expect(
-        () => parseAppLink('https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.65536.192.0.2.10'),
+        () => parseAppLink('https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.65536.192.0.2.10'),
         throwsFormatException,
       );
     });
@@ -192,7 +192,7 @@ void main() {
     }
 
     test('a key link over http is a key-link fault for its link', () {
-      expectKeyFault('http://holebridge.app/k#7KQM4X9TR.$appKey', 'HB-KEY-INVALID', 'link');
+      expectKeyFault('http://holebridge.loable.tech/k#7KQM4X9TR.$appKey', 'HB-KEY-INVALID', 'link');
     });
 
     test('text that is not a URL is a key-link fault for its link', () {
@@ -200,16 +200,16 @@ void main() {
     });
 
     test('a key of 8 symbols is a key-link fault with reason length', () {
-      expectKeyFault('https://holebridge.app/k#7KQM4X9T.$appKey', 'HB-KEY-INVALID', 'length');
+      expectKeyFault('https://holebridge.loable.tech/k#7KQM4X9T.$appKey', 'HB-KEY-INVALID', 'length');
     });
 
     test('a key with U is a key-link fault with reason character', () {
-      expectKeyFault('https://holebridge.app/k#7KQM4X9TU.$appKey', 'HB-KEY-INVALID', 'character');
+      expectKeyFault('https://holebridge.loable.tech/k#7KQM4X9TU.$appKey', 'HB-KEY-INVALID', 'character');
     });
 
     test('a handoff link over http throws FormatException', () {
       expect(
-        () => parseAppLink('http://holebridge.app/h#$handoffHead$handoffTail'),
+        () => parseAppLink('http://holebridge.loable.tech/h#$handoffHead$handoffTail'),
         throwsFormatException,
       );
     });
@@ -217,10 +217,10 @@ void main() {
     test('handoff fields that are not in the documented form throw FormatException', () {
       // Uppercase public key, leading zero in an octet, octet above 255, empty address item.
       final bad = [
-        'https://holebridge.app/h#1.${'A' * 64}.${'2' * 32}.9000.192.0.2.10',
-        'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.010',
-        'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.256',
-        'https://holebridge.app/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.10,',
+        'https://holebridge.loable.tech/h#1.${'A' * 64}.${'2' * 32}.9000.192.0.2.10',
+        'https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.010',
+        'https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.256',
+        'https://holebridge.loable.tech/h#1.${'1' * 64}.${'2' * 32}.9000.192.0.2.10,',
       ];
       for (var i = 0; i < bad.length; i++) {
         // The reason names the index only, so a failure never prints the link.

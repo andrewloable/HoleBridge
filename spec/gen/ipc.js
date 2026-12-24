@@ -94,7 +94,7 @@ const OTHER_APP_KEY = 'ff'.repeat(32)
 const ZERO_APP_KEY = '00'.repeat(32)
 // The first public key of vectors/identity.json.
 const IDENTITY = '03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8'
-const LINK = 'https://holebridge.app/h#1.' + '11'.repeat(32) + '.' + '22'.repeat(16) + '.9000.192.0.2.10,192.0.2.11'
+const LINK = 'https://holebridge.loable.tech/h#1.' + '11'.repeat(32) + '.' + '22'.repeat(16) + '.9000.192.0.2.10,192.0.2.11'
 
 // Requests: Dart to engine, each answered by a reply with the same id. Numbers 1 to 99.
 // Events: engine to Dart, id 0. Numbers 100 and up. Numbers are append-only (spec/ipc.md).

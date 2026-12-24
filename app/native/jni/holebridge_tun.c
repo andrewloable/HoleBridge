@@ -1,7 +1,7 @@
 /*
  * holebridge_tun.c: JNI entry points for VPN mode's network stack.
  *
- * The Kotlin side is app.holebridge.holebridge.vpn.TunNative. The stack
+ * The Kotlin side is tech.loable.holebridge.vpn.TunNative. The stack
  * (hev-socks5-tunnel, MIT, vendored under app/native/netstack/) turns the
  * packets read from the VpnService TUN fd into TCP connections and UDP flows,
  * and opens each one as a SOCKS5 request to the engine's front on 127.0.0.1.
@@ -87,7 +87,7 @@ tun_thread_main (void *arg)
 }
 
 JNIEXPORT jint JNICALL
-Java_app_holebridge_holebridge_vpn_TunNative_holebridgeTunStart (
+Java_tech_loable_holebridge_vpn_TunNative_holebridgeTunStart (
     JNIEnv *env, jclass clazz, jint tunFd, jint socksPort, jint mtu)
 {
     int rc;
@@ -137,7 +137,7 @@ out:
 }
 
 JNIEXPORT void JNICALL
-Java_app_holebridge_holebridge_vpn_TunNative_holebridgeTunStop (JNIEnv *env,
+Java_tech_loable_holebridge_vpn_TunNative_holebridgeTunStop (JNIEnv *env,
                                                                  jclass clazz)
 {
     (void)env;

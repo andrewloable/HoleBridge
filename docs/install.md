@@ -9,7 +9,7 @@ at boot, and what to do when it reports an error. The full command reference and
 On the machine with the services, run the install script:
 
 ```sh
-curl -fsSL https://holebridge.app/install.sh | sh
+curl -fsSL https://holebridge.loable.tech/install.sh | sh
 ```
 
 It runs on Linux and macOS, on amd64 and arm64. It downloads the release archive for the machine,
@@ -40,8 +40,8 @@ see the [compose examples](../packaging/compose/README.md).
 On Windows, install the binary from the release archive and run the host as a Windows service
 ([cli.md, Windows service](cli.md#windows-service)).
 
-The domain `holebridge.app` and the image path are placeholders until the project registers them
-(decisions Q8).
+The install script works once the site at `holebridge.loable.tech` is online ([decisions](decisions.md) D50). The
+image path is a placeholder until the project registers it.
 
 ## The application key
 
@@ -57,12 +57,12 @@ An app needs the application key and the host's 9-character key to find the host
 and link carry both, which is how an app gets them when you pair it:
 
 ```
-https://holebridge.app/k#7KQM4X9TR.<application key>
+https://holebridge.loable.tech/k#7KQM4X9TR.<application key>
 ```
 
 **The QR code and the link are secrets.** Anyone who has them can reach your services. Share them only
 with people you trust, and do not post them in a chat, an issue or a screenshot. Browsers never send
-the part after `#` to the web server, so holebridge.app never sees it. If the application key leaks,
+the part after `#` to the web server, so holebridge.loable.tech never sees it. If the application key leaks,
 `holebridge app-key --rotate` replaces it, and every app has to be paired again.
 
 ## First service
@@ -177,7 +177,7 @@ Logs go to the journal: `journalctl -u holebridge`. After an upgrade of the bina
 ### macOS (launchd)
 
 The plist is [`packaging/launchd/holebridge.plist`](../packaging/launchd/holebridge.plist). It is a
-LaunchDaemon with the label `app.holebridge.host`. It runs `holebridge host` as the `_holebridge`
+LaunchDaemon with the label `tech.loable.holebridge.host`. It runs `holebridge host` as the `_holebridge`
 user with `HOLEBRIDGE_CONFIG=/var/db/holebridge`.
 
 1. Create the account. Pick IDs below 500 that no account uses (list them with
@@ -210,9 +210,9 @@ user with `HOLEBRIDGE_CONFIG=/var/db/holebridge`.
 4. Install the plist and load it. It must be owned by `root:wheel`, or launchd refuses to load it:
 
    ```sh
-   sudo install -o root -g wheel -m 0644 packaging/launchd/holebridge.plist /Library/LaunchDaemons/app.holebridge.host.plist
-   sudo launchctl bootstrap system /Library/LaunchDaemons/app.holebridge.host.plist
-   sudo launchctl print system/app.holebridge.host
+   sudo install -o root -g wheel -m 0644 packaging/launchd/holebridge.plist /Library/LaunchDaemons/tech.loable.holebridge.host.plist
+   sudo launchctl bootstrap system /Library/LaunchDaemons/tech.loable.holebridge.host.plist
+   sudo launchctl print system/tech.loable.holebridge.host
    ```
 
    A plist in `/Library/LaunchDaemons` loads at every boot (`RunAtLoad`). `KeepAlive` restarts the host
@@ -225,9 +225,9 @@ user with `HOLEBRIDGE_CONFIG=/var/db/holebridge`.
    ```
 
 The log is `/var/log/holebridge.log`. After an upgrade of the binary, run
-`sudo launchctl kickstart -k system/app.holebridge.host`. To stop the host until the next boot, run
-`sudo launchctl bootout system/app.holebridge.host`. To stop it for good, also delete
-`/Library/LaunchDaemons/app.holebridge.host.plist`.
+`sudo launchctl kickstart -k system/tech.loable.holebridge.host`. To stop the host until the next boot, run
+`sudo launchctl bootout system/tech.loable.holebridge.host`. To stop it for good, also delete
+`/Library/LaunchDaemons/tech.loable.holebridge.host.plist`.
 
 If the macOS application firewall is on, allow `holebridge` to accept incoming connections
 (System Settings, Network, Firewall). Otherwise the LAN route cannot reach the host.

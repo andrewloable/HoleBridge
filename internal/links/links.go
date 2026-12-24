@@ -1,4 +1,4 @@
-// Package links builds and parses the key link, https://holebridge.app/k#<key>.<application key>,
+// Package links builds and parses the key link, https://holebridge.loable.tech/k#<key>.<application key>,
 // which carries a host's 9-symbol key and the deployment's application key after the #
 // (docs/security.md, the application key; docs/cli.md, hosting).
 package links
@@ -11,8 +11,8 @@ import (
 	"github.com/andrewloable/HoleBridge/internal/keys"
 )
 
-// DefaultBase is the placeholder domain for links until the owner registers one (docs/cli.md).
-const DefaultBase = "https://holebridge.app"
+// DefaultBase is the project's domain (docs/decisions.md D50).
+const DefaultBase = "https://holebridge.loable.tech"
 
 // KeyLink returns base + "/k#" + normalizedKey + "." + the application key as 64 lowercase hex digits.
 func KeyLink(base, normalizedKey string, appKey [32]byte) string {

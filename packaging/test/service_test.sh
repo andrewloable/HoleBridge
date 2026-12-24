@@ -29,15 +29,20 @@ within() {
 if [ "$(uname)" = Darwin ]; then
   user=_holebridge
   config=/var/db/holebridge
-  installed=/Library/LaunchDaemons/app.holebridge.host.plist
+  installed=/Library/LaunchDaemons/tech.loable.holebridge.host.plist
   logfile=/var/log/holebridge.log
-  job=system/app.holebridge.host
+  job=system/tech.loable.holebridge.host
+  # The first ID from 301 on that no user and no group has.
+  used="$({ dscl . -list /Users UniqueID; dscl . -list /Groups PrimaryGroupID; } | awk '{print $NF}')"
+  account=301
+  while grep -qx "$account" <<<"$used"; do account=$((account + 1)); done
+  [ "$account" -lt 500 ] || die "no account ID below 500 is free"
   add_user() {
     sudo dscl . -create /Groups/$user
-    sudo dscl . -create /Groups/$user PrimaryGroupID 301
+    sudo dscl . -create /Groups/$user PrimaryGroupID "$account"
     sudo dscl . -create /Users/$user
-    sudo dscl . -create /Users/$user UniqueID 301
-    sudo dscl . -create /Users/$user PrimaryGroupID 301
+    sudo dscl . -create /Users/$user UniqueID "$account"
+    sudo dscl . -create /Users/$user PrimaryGroupID "$account"
     sudo dscl . -create /Users/$user UserShell /usr/bin/false
     sudo dscl . -create /Users/$user NFSHomeDirectory /var/empty
     sudo dscl . -create /Users/$user RealName "HoleBridge host"
@@ -57,7 +62,6 @@ if [ "$(uname)" = Darwin ]; then
     sudo dscl . -delete /Users/$user
     sudo dscl . -delete /Groups/$user
   }
-  if dscl . -list /Users UniqueID | awk '{print $2}' | grep -qx 301; then die "the account ID 301 is in use here"; fi
 else
   user=holebridge
   config=/var/lib/holebridge

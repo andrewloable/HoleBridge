@@ -531,13 +531,14 @@ type lanRoute struct {
 
 // startLAN binds the LAN UDP discovery port and the LAN TCP port of cfg, and serves them until ctx ends, under the keys
 // h serves: probes are answered, and each admitted stream is served by h. A port that another program holds fails with
-// HB-LAN-PORT-IN-USE.
+// HB-LAN-PORT-IN-USE. The LAN route is IPv4 only. With "tcp" or "udp" Go would open one socket for IPv4 and IPv6, and
+// macOS and Windows let that bind although another program holds the port on IPv4.
 func startLAN(ctx context.Context, h *host.Host, cfg *config.Config, logger *slog.Logger) (*lanRoute, error) {
-	udp, err := net.ListenPacket("udp", ":"+strconv.Itoa(cfg.LAN.DiscoveryPort))
+	udp, err := net.ListenPacket("udp4", ":"+strconv.Itoa(cfg.LAN.DiscoveryPort))
 	if err != nil {
 		return nil, lanPortError("udp", cfg.LAN.DiscoveryPort, err)
 	}
-	tcp, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.LAN.Port))
+	tcp, err := net.Listen("tcp4", ":"+strconv.Itoa(cfg.LAN.Port))
 	if err != nil {
 		udp.Close()
 		return nil, lanPortError("tcp", cfg.LAN.Port, err)

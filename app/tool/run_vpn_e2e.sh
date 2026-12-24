@@ -26,7 +26,7 @@ set -euo pipefail
 
 app="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$app/.." && pwd)"
-pkg="app.holebridge.holebridge"
+pkg="tech.loable.holebridge"
 key="7KQ-M4X-9TR" # the test key of the engine tests
 
 if [ -z "${ANDROID_HOME:-}" ]; then
@@ -132,7 +132,7 @@ mkdir -m 700 "$work/host"
 HOLEBRIDGE_BOOTSTRAP="$bootstrap" "$work/holebridge" --config "$work/host" host >"$work/host.log" 2>&1 &
 pids+=($!)
 wait_for 60 "the host starting" grep -q "^Hosting" "$work/host.log"
-link="https://holebridge.app/k#${key//-/}.$app_key"
+link="https://holebridge.loable.tech/k#${key//-/}.$app_key"
 say "testnet, target and host are up"
 
 # The app: the integration test built as the app, freshly installed so the store holds no host and the new host is

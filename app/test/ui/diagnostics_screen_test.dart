@@ -71,8 +71,8 @@ final _dirty = [
   'host $_hostKey',
   'dashed 7KQ-M4X-9TR',
   'lower ${_hostKey.toLowerCase()}',
-  'link https://holebridge.app/k#$_hostKey.$_appKeyHex',
-  'dashed link https://holebridge.app/k#7KQ-M4X-9TR.$_appKeyHex',
+  'link https://holebridge.loable.tech/k#$_hostKey.$_appKeyHex',
+  'dashed link https://holebridge.loable.tech/k#7KQ-M4X-9TR.$_appKeyHex',
   'app key $_appKeyHex',
   'upper ${_appKeyHex.toUpperCase()}',
   'base64 $_appKeyBase64',
@@ -433,7 +433,7 @@ void main() {
   // redact removes a secret in every form and every place it can take, not only the form it is stored in.
   group('redact removes a secret in every form', () {
     test('a host key is removed bare, dashed, in lower case and inside a key link', () {
-      const link = 'https://holebridge.app/k';
+      const link = 'https://holebridge.loable.tech/k';
       final forms = {
         'bare': _hostKey,
         'dashed': '7KQ-M4X-9TR',
