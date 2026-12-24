@@ -1,0 +1,19 @@
+// Hosting of the site: Cloudflare Workers static assets, no Worker code. Deploy from the repository root:
+//   node site/build.js && node site/test/check.js && npx wrangler deploy --config site/wrangler.jsonc
+// The custom domain makes the deploy create the DNS record and the certificate too.
+// Check afterwards that Cloudflare sends the page unchanged (it prints nothing when it does):
+//   curl -s -H 'Accept: text/html' https://holebridge.loable.tech/k | cmp - site/dist/k/index.html
+// Features of the zone, such as Zaraz, can add scripts that read the address, and with it the key. A configuration
+// rule for this host name must keep Zaraz off; "no-transform" in _headers keeps the bot detection script out.
+{
+  "name": "holebridge-site",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "holebridge.loable.tech", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    // Serves k/index.html at /k itself, so a key link is never redirected.
+    "html_handling": "drop-trailing-slash"
+  }
+}

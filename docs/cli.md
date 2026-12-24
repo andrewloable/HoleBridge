@@ -49,7 +49,7 @@ whose output goes to your terminal, not to the log.
 - **Upgrading:** run the same install command again, or pull the new image. Check the result with
   `holebridge --version`.
 
-The install script works once the site at `holebridge.loable.tech` is online ([decisions](decisions.md) D50). The
+The install script works once the first release is published. The
 image path above is a placeholder until the project registers it.
 
 ### Install script options

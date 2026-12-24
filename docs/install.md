@@ -40,7 +40,7 @@ see the [compose examples](../packaging/compose/README.md).
 On Windows, install the binary from the release archive and run the host as a Windows service
 ([cli.md, Windows service](cli.md#windows-service)).
 
-The install script works once the site at `holebridge.loable.tech` is online ([decisions](decisions.md) D50). The
+The install script works once the first release is published. The
 image path is a placeholder until the project registers it.
 
 ## The application key

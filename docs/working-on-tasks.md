@@ -101,6 +101,7 @@ not test-driven.
 | VPN mode's iOS extension, in the iPhone simulator | `cd app && tool/copy_engine_bundle.sh && flutter build ios --simulator --debug --config-only && cd ios && xcodebuild test -workspace Runner.xcworkspace -scheme PacketTunnelTests -destination 'platform=iOS Simulator,name=iPhone 17'`. The simulator cannot run the tunnel itself; that takes an iPhone |
 | Docs links and anchors | `node scripts/check-docs.js` |
 | Site build, tests and checks | `node site/build.js && node --test 'site/test/*.test.js' && node site/test/check.js` |
+| Site deploy (owner) | the commands at the top of `site/wrangler.jsonc` |
 
 A task's **Test command** line says which of these proves it.
 

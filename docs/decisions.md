@@ -709,6 +709,12 @@ owner has, so there is nothing to register or renew for the project alone. The a
 `tech.loable.holebridge`, on every platform, and can never change after the first store release. A key link is 107
 characters long with a 9-symbol key.
 
+It is hosted as static files on Cloudflare (`site/wrangler.jsonc`), deployed by hand, because GitHub Actions run only
+for a release. Cloudflare must send the pages unchanged: features of the domain's zone, such as the Zaraz tag manager,
+add scripts to a page and loosen its Content-Security-Policy for them, and such a script can read the address with the
+key in it. A configuration rule switches Zaraz off for this host name, and `Cache-Control: no-transform` in
+`site/_headers` keeps the bot detection script out.
+
 ## Open questions
 
 | # | Question | Recommendation | Settled by |

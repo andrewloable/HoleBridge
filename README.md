@@ -55,8 +55,8 @@ On the machine with the services, install the host (or run it with Docker; the f
 curl -fsSL https://holebridge.loable.tech/install.sh | sh
 ```
 
-> This command works once the site at `holebridge.loable.tech` is online. Until then, take the archive for your
-> machine from the [releases page](https://github.com/andrewloable/HoleBridge/releases).
+> This command works once the first release is on the
+> [releases page](https://github.com/andrewloable/HoleBridge/releases).
 
 Add your services and start hosting:
 

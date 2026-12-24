@@ -37,6 +37,7 @@ app/engine/dist/
 
 # Site build output (node site/build.js)
 site/dist/
+.wrangler/
 
 # Release archives and checksums (scripts/release-build.sh)
 /dist/

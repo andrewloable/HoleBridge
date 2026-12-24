@@ -55,7 +55,8 @@ const STYLE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi
 // through open, the network APIs, Image), the address properties and src or href (as properties or
 // as bracket strings), so a document.URL, document.baseURI or new Image().src edit fails the check.
 const FORBIDDEN_IN_SCRIPT = /\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts|Worker|SharedWorker|Image|open|location|history)\b|\.\s*(URL|documentURI|baseURI|referrer|name|src|href)\b|\[\s*['"`](URL|documentURI|baseURI|referrer|name|src|href|location)['"`]\s*\]/
-const STORE_LINKS = ['android', 'ios', 'desktop'].map(
+// 'ios' joins once the app has an App Store number (HoleBridge-hb5.10.15).
+const STORE_LINKS = ['android', 'desktop'].map(
   (store) => new RegExp(`<a\\s[^>]*data-store="${store}"[^>]*href="https://[^"]+"`, 'i'),
 )
 
