@@ -258,6 +258,9 @@ Never share `identity.key`. Treat the QR code, the link and `app.key` as secrets
 
 ## Troubleshooting
 
+**The log says "not on the internet yet, trying again".** The host started before it could reach the internet.
+It keeps running and trying. Meanwhile devices at home reach it over the LAN route, if that is on.
+
 Every error carries a code. Its entry in [errors.md](errors.md) gives the problem, the cause and the
 fix; these are the ones an install meets most:
 

@@ -14,9 +14,10 @@ Cloudflare WARP, except that the network behind it is peer-to-peer. Run the host
 has the services, open the app on any screen, and scan the host's QR code (a TV takes the host from
 your phone).
 
-> **Status: in development, not released.** The host and the app are being built in this
-> repository, next to the design, the decisions behind it and the project plan. Commands and screens
-> below show the **planned** interface.
+> **Status: 1.0.0, the first release.** The host runs on Linux, macOS and Windows. The app runs on
+> Android phones and TVs, macOS, Windows and Linux; the iPhone app comes later. What is in this release,
+> and its known limits, are in the [changelog](CHANGELOG.md). Downloads are on the
+> [releases page](https://github.com/andrewloable/HoleBridge/releases).
 
 ## Why another tunnel
 
@@ -31,12 +32,12 @@ keeps that idea and changes the parts that get in the way day to day:
 
 The client is an app for TVs, phones and desktops, and it picks the best route by itself:
 
-- **Same network:** a direct LAN connection, found by a signed probe. It works without the internet
-  and at full LAN speed.
+- **Same network:** a direct LAN connection, found by a signed probe. It runs at full LAN speed
+  and keeps working when your internet is down.
 - **Different networks:** a hole-punched peer-to-peer connection over the internet.
 - **When hole punching cannot work:** if your home line and the network you are on both change ports at
   random (some carrier NATs and mobile networks do), the app cannot connect from there. Another network
-  helps. A relay you run yourself is planned for a later release ([decisions](docs/decisions.md) D42).
+  helps. There is no relay in this release ([decisions](docs/decisions.md) D42).
 
 Every TCP connection and UDP flow rides one encrypted session per host, so the fiftieth connection
 costs no new handshake, and TCP connections survive a switch between Wi-Fi and mobile data.
@@ -45,7 +46,7 @@ You decide who gets what: a [scoped key](docs/cli.md#scoped-keys) opens only the
 itself, a [PIN](docs/cli.md#pin) makes a leaked link useless, and the app warns when another machine answers in
 your server's place ([server identity](docs/cli.md#server-identity)).
 
-## Planned usage
+## Usage
 
 On the machine with the services, install the host (or run it with Docker; the full guide is
 [docs/install.md](docs/install.md)):
@@ -53,6 +54,10 @@ On the machine with the services, install the host (or run it with Docker; the f
 ```sh
 curl -fsSL https://holebridge.app/install.sh | sh
 ```
+
+> The domain `holebridge.app` is a placeholder until the project registers it. Until then, do not run
+> this command: take the archive for your machine from the
+> [releases page](https://github.com/andrewloable/HoleBridge/releases) instead.
 
 Add your services and start hosting:
 
@@ -82,9 +87,9 @@ Key: 4HD-Q8N-2VW
 That link has an application key of its own, and both end when you stop the share. Send a guest the link, not only the
 9 characters.
 
-Scan the QR code with your phone (it opens the app, or the store if you don't have it yet). On a TV,
-choose **Add from phone** and scan the code the TV shows with that phone: it hands the host over
-your home network. An app that already holds your application key also takes the 9 characters
+On your phone, open the app, choose **Scan QR** and point it at the code. On a computer, choose
+**Paste link**. On a TV, choose **Add from phone** and scan the code the TV shows with that phone: it
+hands the host over your home network. An app that already holds your application key also takes the 9 characters
 typed. Either way you see:
 
 ```
@@ -95,9 +100,10 @@ Living room server                                   ● LAN
   dns        udp     127.0.0.1:5353   [Copy address]
 ```
 
-Web services open in the app's own browser, each with its own logins. Other apps on the device (a
-media player, an SSH client) use the `127.0.0.1` address shown. On phones and TVs, turn on **VPN
-mode** instead: every app on the device then reaches the services by name, such as
+Web services open in the app's own browser on Android and macOS, and in your normal browser on
+Windows and Linux. On current Android devices each service keeps its own logins. Other apps on a
+computer (a media player, an SSH client) use the `127.0.0.1` address shown. On phones and TVs, turn on
+**VPN mode** instead: every app on the device then reaches the services by name, such as
 `jellyfin.living-room.internal`, even with HoleBridge closed. Keys are case-insensitive and the
 dashes are optional. Details: [docs/cli.md](docs/cli.md); using other apps on each kind of device:
 [docs/apps.md](docs/apps.md).
@@ -152,12 +158,12 @@ admin page without its own login. If either half leaks, rotate it with `holebrid
 
 The numbers and the threat model are in [docs/security.md](docs/security.md).
 
-## Platforms (planned)
+## Platforms
 
 | Part | Runs on |
 |---|---|
 | Host (`holebridge`) | Linux, macOS, Windows; x64 and arm64 |
-| App | Android 10+ phones, Android TV and Google TV (with VPN mode), iOS (while the app is open; VPN mode planned for M5), macOS (Apple silicon), Windows and Linux (x64) |
+| App | Android 10+ phones, Android TV and Google TV (with VPN mode), macOS (Apple silicon), Windows and Linux (x64). Not in 1.0.0: iPhone and iPad ([roadmap](docs/roadmap.md) M5) |
 
 Over the internet, only outbound UDP is needed. The LAN route needs the host's LAN ports reachable
 from its own network (your OS firewall may ask).

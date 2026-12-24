@@ -672,3 +672,78 @@ func TestSecondServerOnKeyPairRefused(t *testing.T) {
 	closeServer(t, first)
 	listenOn(t, second, host)
 }
+
+// A server pings the relays that hold its record, and announces again as soon as one is gone, not at the next
+// announceInterval. The pings also keep the router in front of a server open to them (upstream's announcer).
+func TestServerAnnouncesAgainWhenItsRelaysAreGone(t *testing.T) {
+	tn := startTestnet(t, 12)
+	srv := newServer(t, tn.Nodes[0], ServerOptions{})
+	srv.pingEvery = 100 * time.Millisecond
+	listenOn(t, srv, testKeyPair(3))
+
+	gone := srv.relayList()
+	if len(gone) != serverRelays {
+		t.Fatalf("the record is on %d nodes, want %d", len(gone), serverRelays)
+	}
+	for _, d := range tn.Nodes[1:] {
+		if slices.ContainsFunc(gone, func(r RelayInfo) bool { return r.RelayAddress == addressOf(nodeAddr(t, d)) }) {
+			d.Close()
+		}
+	}
+	waitUntil(t, 60*time.Second, "the record is on live nodes only", func() bool {
+		now := srv.relayList()
+		return len(now) == serverRelays && !slices.ContainsFunc(now, func(r RelayInfo) bool { return slices.Contains(gone, r) })
+	})
+}
+
+// A server announces again when a relay sees it at another address than at the announce: the home line has a new public
+// address, and the relay would pass handshakes to the old one until then.
+func TestServerAnnouncesAgainWhenItsAddressChanges(t *testing.T) {
+	tn := startTestnet(t, 6)
+	srv := newServer(t, tn.Nodes[0], ServerOptions{})
+	srv.pingEvery = 100 * time.Millisecond
+	listenOn(t, srv, testKeyPair(3))
+
+	old := addr("203.0.113.9", 4000)
+	srv.mu.Lock()
+	srv.relays[0].PeerAddress = old
+	srv.mu.Unlock()
+	waitUntil(t, 10*time.Second, "the record names the new address", func() bool {
+		return !slices.ContainsFunc(srv.relayList(), func(r RelayInfo) bool { return r.PeerAddress == old })
+	})
+}
+
+// With AnnounceFailed, a server whose first announce finds no node goes on, and is found once the network is there. Without
+// it, Listen fails, as upstream's does.
+func TestListenGoesOnWhenTheFirstAnnounceFails(t *testing.T) {
+	tn := startTestnet(t, 6)
+	alone, err := New(Config{Ephemeral: true})
+	must(t, err)
+	t.Cleanup(func() { alone.Close() })
+	host := testKeyPair(3)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := newServer(t, alone, ServerOptions{}).Listen(ctx, host); err == nil {
+		t.Fatal("Listen without AnnounceFailed returned nil although no node stored the record")
+	}
+
+	var failed error
+	srv := newServer(t, alone, ServerOptions{AnnounceFailed: func(err error) { failed = err }})
+	srv.pingEvery = 100 * time.Millisecond
+	listenOn(t, srv, host)
+	if failed == nil {
+		t.Fatal("AnnounceFailed was not called")
+	}
+	if err := newServer(t, alone, ServerOptions{AnnounceFailed: func(error) {}}).Listen(ctx, host); !errors.Is(err, ErrKeyPairAlreadyUsed) {
+		t.Fatalf("a second server on the key pair: %v, want ErrKeyPairAlreadyUsed", err)
+	}
+
+	// the network is there: the node learns one address, as it does when a bootstrap node answers
+	_, err = alone.node.Observed(ctx, nodeAddr(t, tn.Nodes[0]))
+	must(t, err)
+	waitUntil(t, 3*announceRetry, "the server is announced", func() bool { return len(srv.relayList()) > 0 })
+	if _, ok := peerOf(lookupAll(t, tn.Nodes[5], hashKey(host.Public)), host.Public); !ok {
+		t.Error("the server's record is not on the network")
+	}
+}

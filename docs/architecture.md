@@ -237,7 +237,8 @@ D36). Both ends are the HoleBridge app: the app engine on each side, no host inv
    with Argon2id ([security.md](security.md#derivation)). This takes a fraction of a
    second, on purpose.
 2. **Find.** `dht.connect(hostPublicKey, { keyPair: clientKeyPair })` looks up the host's
-   announcement on the DHT.
+   announcement on the DHT. The three nodes that hold it pass the handshake on to the host, so the host pings
+   them every 3 s: that keeps its router open to them. When one stops answering, the host announces again.
 3. **Admit.** The host engine's server `firewall` rejects every remote public key except the
    client key pair's. Each scoped key has a server and a client key pair of its own. A peer without the key never gets a
    session.
@@ -264,7 +265,9 @@ hairpinning, which many routers lack. So the host names its private addresses to
 client that shares its public IP tries the nearest one while it punches. That is how a phone on a separate network
 at home, such as a guest network whose router lets it through, gets a direct route. The same network is the most
 common HoleBridge case, the TV in the living room and the server in the closet, so the LAN route is
-part of the MVP and works with no internet at all.
+part of the MVP and works with no internet at all. That includes a host that starts without internet, for example
+after a power cut: it serves the LAN route at once, and keeps looking up the bootstrap nodes
+and announcing itself on the DHT until that works.
 
 **Discovery: a signed probe, answered unicast.** The host runs a responder on a UDP port (default
 chosen in M1, configurable). The app sends it a probe:
@@ -791,10 +794,16 @@ tunnel to one host's named services, not a mesh.
   address too. Any port on a service's address reaches that service's target. A service keeps its
   address each time VPN mode turns on; a new service gets the lowest free one from 198.18.0.2 up
   (198.18.0.1 is the DNS address).
+- **Changes while it runs.** A new or removed service, or a host reached later, takes effect at once, and open
+  connections go on. The app can be closed: VPN mode and the engine run in the VPN's process, and the app takes them
+  over when it is opened again. When Android ends the VPN, because the user turned it off in the system's settings or
+  another VPN app took its place, the app shows VPN mode off the next time it is in front.
 - **Several hosts.** VPN mode connects every host the app has. A host's names work from the moment the app has
   reached it once since the engine started, so a host that is off does not hold up the others.
 - **DNS.** The app answers queries for its names and forwards every other query, unread and
-  unlogged, to the network's normal DNS. The DNS server address is 198.18.0.1, port 53; its queries
+  unlogged, to the network's normal DNS. On Android the system's resolver does this, for the network the device is
+  on at that moment, so IPv6 DNS servers, Private DNS and a move from Wi-Fi to mobile data work, with the app open
+  or closed. The DNS server address is 198.18.0.1, port 53; its queries
   reach the app's one local SOCKS5 front as UDP ASSOCIATE datagrams. iOS sends it only the matching
   domains; on Android every query passes through it. Answers are IPv4 only.
 - **Packets to streams.** A small user-space network stack in C turns packets back into TCP

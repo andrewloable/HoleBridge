@@ -226,6 +226,8 @@ async function startSource(peerPort, remoteId, localId) {
         if (!Number.isSafeInteger(count) || count < 0) throw new Error('count must be a non-negative integer')
         for (let i = 0; i < count; i++) {
           if (!(await stream.send(messageBody(i)))) throw new Error(`message ${i} was not sent`)
+          // A burst of all of them can overflow the peer's receive buffer.
+          if (i % 32 === 31) await new Promise((resolve) => setTimeout(resolve, 5))
         }
         return { ok: true, messages: count }
       },

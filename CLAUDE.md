@@ -19,14 +19,20 @@ per host, 9-character keys, and an app for TVs, phones and desktops.
   libraries. Anything missing there or in Pear is implemented in this repo (D34).
 - **The protocol exists twice:** Go (host role) and JS (app role), both in this repo. Change both,
   with the shared vectors, in the same commit.
-- **Routes:** LAN, direct (hole-punched), owner-run relay.
+- **The host is a home server** (Linux, Windows or macOS). Phones and TVs are only clients, so no task or
+  test connects one mobile device to another, except the TV handoff, which only passes on a key (D41, D36).
+- **Routes:** LAN and direct (hole-punched). The owner-run relay is not part of the first release: its code and
+  tests stay, but the app, `holebridge --help` and the user docs do not offer it (D42).
 
-**Status: planning, no code yet.** Read before changing anything:
+**Status: 1.0.0, the first release.** The host, the app engine and the app are built. The version is in
+`app/pubspec.yaml`, `app/engine/package.json` and `CHANGELOG.md`; what is still open is in beads
+(`bd list --status=open --limit 0`). Read before changing anything:
 
 - `docs/architecture.md`: components, routes, wire protocol v1, limits, platforms
 - `docs/security.md`: key format and derivation, relay keys, threat model, rules for implementers
-- `docs/cli.md`: host CLI, `host.json`, relay command, the app
-- `docs/decisions.md`: decisions (D1-D37) and open questions (Q1-Q14)
+- `docs/cli.md`: host CLI, `host.json`, the app
+- `docs/relay.md`: the relay commands, for the release that brings the relay back (D42)
+- `docs/decisions.md`: decisions (D1-D49) and questions, open and settled (Q1-Q15)
 - `docs/roadmap.md`: milestones M0-M6 and the pears-go track; the live plan is in beads (`bd ready`)
 - `docs/designs/p2p-tunnel-mvp.md`: the approved design and its DX review
 - `docs/working-on-tasks.md`: **how to pick up and finish a beads task** (claiming, test-driven
@@ -45,8 +51,8 @@ Rules that are easy to break:
 - **Holesail is AGPL-3.0, HoleBridge is MIT.** Read its docs, never copy its code.
 - **Never log** a key, derived secrets, PINs, tokens or payload bytes. Keys reach the worklet over
   IPC, never on a command line or in the environment.
-- **Key derivation and protocol message indexes are frozen** once M1 commits the test vector.
-  Changing either breaks every existing key or peer.
+- **Key derivation and protocol message indexes are frozen:** the test vectors in `spec/vectors/` are
+  committed. Changing either breaks every existing key or peer; new messages are only appended.
 - **The application key is a per-deployment secret (D35).** Never commit a real one; the repo holds
   only a test value under `spec/vectors/`. Never log it. Treat the QR code and link, which carry
   it, as secrets.

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -389,5 +391,50 @@ func TestQueryWhileNodeBecomesPersistent(t *testing.T) {
 	drainQuery(t, q)
 	if n.ID() == nil {
 		t.Fatal("the node has no id after becoming persistent")
+	}
+}
+
+// A node starts while the name of its bootstrap node does not resolve, as on a machine that boots before its router. A
+// later query looks the name up again and finds the network.
+func TestBootstrapNameIsLookedUpAgain(t *testing.T) {
+	tn := startTestnet(t, 3)
+	_, port, err := net.SplitHostPort(tn.Bootstrap[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var online atomic.Bool
+	n := newNode(t, Config{
+		Bootstrap: []string{"bootstrap.test:" + port},
+		lookup: func(_ context.Context, _, host string) ([]netip.Addr, error) {
+			if !online.Load() {
+				return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+			}
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := n.Ready(ctx); err != nil {
+		t.Fatalf("not ready without a bootstrap node: %v", err)
+	}
+	find := func() int {
+		return len(n.Query(ctx, QueryOpts{Target: queryTarget(), Command: cmdFindNode, Internal: true}).Closest())
+	}
+	if got := find(); got != 0 {
+		t.Fatalf("%d nodes answered while the name does not resolve", got)
+	}
+	online.Store(true)
+	if got := find(); got == 0 {
+		t.Fatal("no node answered once the name resolves")
+	}
+}
+
+// A bootstrap entry that can never work is still refused at once.
+func TestBootstrapEntryWithoutPortIsRefused(t *testing.T) {
+	for _, entry := range []string{"bootstrap.test", "127.0.0.1", "bootstrap.test:99999", ":49737", ""} {
+		if n, err := New(Config{Bootstrap: []string{entry}}); err == nil {
+			n.Close()
+			t.Errorf("New took the bootstrap entry %q", entry)
+		}
 	}
 }

@@ -6,8 +6,6 @@
          foreground service type's permission too; systemExempted is the type for VPN apps. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
-    <!-- Reads the DNS servers of the active network (ConnectivityManager). -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- QR scanning is optional, so the app still installs on a device without a camera. -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- Android TV and Google TV: the same APK runs there, so neither feature is required. -->

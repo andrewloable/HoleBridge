@@ -24,6 +24,9 @@ const _lastOffset = 0xffff;
 /// `<service>=<address>`. A service without one gets the lowest free address from 198.18.0.2 up, unique
 /// across all hosts; 198.18.0.0 and 198.18.0.1 (the DNS address) are never given. While VPN mode is on, a
 /// change of the hosts' services re-sends vpn.start. It notifies when VPN mode turns on or off.
+///
+/// The VPN outlives the app: it goes on when the app is closed, and Android can end it at any time. [sync]
+/// takes over what the platform says.
 class VpnController extends ChangeNotifier implements VpnModeControl, VpnState {
   VpnController(this._controller, this._store, this._channel) {
     _controller.addListener(_onControllerChange);
@@ -37,7 +40,7 @@ class VpnController extends ChangeNotifier implements VpnModeControl, VpnState {
   bool _disposed = false;
   Map<({String host, String service}), String> _names = const {};
 
-  /// The device's DNS servers, read when VPN mode was turned on.
+  /// Where the engine forwards the other DNS queries, as the channel gave it.
   List<String> _dnsUpstream = const [];
 
   /// The (host name, service) pairs of the last vpn.start, to tell whether the services changed.
@@ -79,6 +82,26 @@ class VpnController extends ChangeNotifier implements VpnModeControl, VpnState {
     await _channel.invokeMethod<void>('stop');
     _setEnabled(false);
     await _controller.stopVpn();
+  });
+
+  /// Asks the channel whether the VPN runs, and follows it. A VPN that runs since before the app was opened
+  /// turns VPN mode on, without asking for consent; one that the system or another VPN app ended turns it off.
+  Future<void> sync() => _serial(() async {
+    final status = await _channel.invokeMapMethod<String, bool>('status');
+    final running = status?['running'] ?? false;
+    if (running == _enabled) return;
+    _setEnabled(running);
+    if (!running) {
+      await _controller.stopVpn();
+      return;
+    }
+    _dnsUpstream = await _channel.invokeListMethod<String>('dnsServers') ?? const [];
+    // The engine answers at once for the hosts it still has. Waiting for them keeps their names up.
+    await Future.wait([
+      for (final host in await _store.hosts()) _controller.connect(host.id).catchError((Object _) {}),
+    ]).timeout(const Duration(seconds: 2), onTimeout: () => const []);
+    _port = await _start();
+    await _channel.invokeMethod<void>('start', {'socksPort': _port});
   });
 
   /// Stops listening to the controller.

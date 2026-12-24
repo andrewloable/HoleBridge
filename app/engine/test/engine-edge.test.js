@@ -325,13 +325,23 @@ test('connect refuses a bad host, key, bind, saved port or LAN block with its co
   })
 }))
 
-test('a second connect for a connected host replies HB-USAGE and changes nothing', catchThrows(async (t) => {
+test('a second connect for a connected host attaches to it, and one with another key, application key or bind is HB-USAGE', catchThrows(async (t) => {
   await withEngine(async ({ rig }) => {
     const first = await rig.request('connect', connectBody())
     t.ok(first.ok, 'the first connect is ok')
-    const second = await rig.request('connect', connectBody())
-    t.is(second.ok, false, 'the second connect is refused')
-    t.is(second.code, 'HB-USAGE', 'with HB-USAGE')
+    const open = await connectTcp(portOf(first, 'web'))
+    const again = await rig.request('connect', connectBody())
+    t.ok(again.ok, 'the same connect is ok: the app was opened again')
+    t.alike(again.ports, first.ports, 'with the ports of the first')
+    t.alike(again.services, first.services, 'and its services')
+    t.is(again.route, first.route, 'and its route')
+    open.write(b4a.from('go on'))
+    t.is(b4a.toString(await new Promise((resolve) => open.once('data', resolve))), 'go on', 'a connection from before goes on')
+    open.destroy()
+    for (const other of [{ key: 'HJKMNPQRS' }, { appKey: b4a.alloc(32, 9) }, { bind: '0.0.0.0' }]) {
+      const refused = await rig.request('connect', { ...connectBody(), ...other })
+      t.is(refused.code, 'HB-USAGE', `another ${Object.keys(other)[0]} is refused with HB-USAGE`)
+    }
     const status = await rig.request('status', { host: 'home' })
     t.ok(status.ok, 'the first host still answers status')
     t.is(await echoTcp(portOf(first, 'web'), 'still here'), 'still here', 'and its service still answers on its port')
@@ -392,7 +402,7 @@ test('vpn.start refuses a bad address, service, port, DNS server or host with it
       { label: 'a service port of 70000', services: [{ ...web, port: 70000 }], code: 'HB-USAGE' },
       { label: 'a DNS server given as a host name', services: [web], dnsUpstream: ['localhost'], code: 'HB-USAGE' },
       { label: 'a DNS server given as IPv6', services: [web], dnsUpstream: ['::1'], code: 'HB-USAGE' },
-      { label: 'a DNS server with a port', services: [web], dnsUpstream: ['1.1.1.1:53'], code: 'HB-USAGE' },
+      { label: 'a DNS server with port 0', services: [web], dnsUpstream: ['1.1.1.1:0'], code: 'HB-USAGE' },
       { label: 'an empty DNS server', services: [web], dnsUpstream: [''], code: 'HB-USAGE' },
       { label: 'a host that is not connected', services: [{ ...web, host: 'nobody' }], code: 'HB-USAGE' }
     ]
@@ -407,7 +417,7 @@ test('vpn.start refuses a bad address, service, port, DNS server or host with it
   })
 }))
 
-test('a second valid vpn.start replaces the first front: its port stops listening, and the new vpn event has a new port', catchThrows(async (t) => {
+test('a second vpn.start keeps the front and its connections, and gives the service its new address', catchThrows(async (t) => {
   await withEngine(async ({ rig }) => {
     const reply = await rig.request('connect', connectBody())
     t.ok(reply.ok, 'the connect reply is ok')
@@ -417,23 +427,40 @@ test('a second valid vpn.start replaces the first front: its port stops listenin
     })
     t.ok(first.ok, 'the first vpn.start replies ok')
     const vpn1 = await rig.event('vpn')
+    const open = await connectTcp(vpn1.port)
+    const read = () =>
+      new Promise((resolve, reject) => {
+        open.once('data', (d) => resolve(b4a.toString(d, 'hex')))
+        open.once('close', () => reject(new Error('the connection closed')))
+      })
+    open.write(b4a.from([5, 1, 0]))
+    await read()
+    open.write(b4a.from([5, 1, 0, 1, 198, 18, 0, 2, 0, 80]))
+    t.is((await read()).slice(0, 4), '0500', 'a connection to the service is open')
 
     const second = await rig.request('vpn.start', {
       services: [{ host: 'home', service: 'web', address: '198.18.0.9', port: portOf(reply, 'web') }],
       dnsUpstream: []
     })
     t.ok(second.ok, 'the second vpn.start replies ok')
-    const vpn2 = await rig.event('vpn', (b) => b.port !== vpn1.port)
-    t.ok(vpn2.port > 0 && vpn2.port !== vpn1.port, 'the new vpn event carries a new port')
+    const vpn2 = await rig.event('vpn', (b) => b.addresses[0].address === '198.18.0.9')
+    t.is(vpn2.port, vpn1.port, 'the port stays, so the network stack still reaches the front')
     t.alike(
       vpn2.addresses,
       [{ host: 'home', service: 'web', address: '198.18.0.9', name: 'web.home.internal' }],
       'and the new address of the service'
     )
-    t.ok(await stopsListening(vpn1.port), 'the old front no longer listens')
+    const echoed = read()
+    open.write(b4a.from('go on'))
+    t.is(await echoed, b4a.toString(b4a.from('go on'), 'hex'), 'the open connection goes on')
+    open.destroy()
     const probe = await connectTcp(vpn2.port)
+    probe.write(b4a.from([5, 1, 0]))
+    await new Promise((resolve) => probe.once('data', resolve))
+    probe.write(b4a.from([5, 1, 0, 1, 198, 18, 0, 9, 0, 80]))
+    const rep = await new Promise((resolve) => probe.once('data', resolve))
+    t.is(rep[1], 0, 'and the new address reaches the service')
     probe.destroy()
-    t.pass('the new front accepts connections')
   })
 }))
 

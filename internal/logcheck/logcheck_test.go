@@ -768,6 +768,10 @@ func TestFlow_ResumeTokenLogsNoSecret(t *testing.T) {
 	}
 	st.Close()
 	c.Close()
+	// The host writes the line of the dropped session when that session's goroutine ends.
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(logs.String(), "session ended") && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	stopHost()
 
 	out := logs.String()

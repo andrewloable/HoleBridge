@@ -1,6 +1,6 @@
 {
   "name": "holebridge-engine",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "HoleBridge app engine: the app role of the peer-to-peer tunnel, run in a Bare worklet",
   "license": "MIT",

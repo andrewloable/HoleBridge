@@ -513,6 +513,7 @@ void main() {
     /// misc, a third service of kind unknown, is bound to port 9100 as well.
     Future<List<String>> startWithBoundServices(
       WidgetTester tester, {
+      Platform platform = Platform.desktop,
       WebViewFactory? createWebView,
       Profiles? profiles,
       Future<WebViewProbe> Function()? probe,
@@ -551,7 +552,7 @@ void main() {
         HoleBridgeApp(
           host: host,
           store: store,
-          platform: Platform.desktop,
+          platform: platform,
           createWebView: createWebView,
           profiles: profiles,
           webViewProbe: probe,
@@ -654,9 +655,10 @@ void main() {
         external = [];
       });
 
-      Future<void> start(WidgetTester tester, WebViewProbe Function() probe, {bool tv = false}) async {
+      Future<void> start(WidgetTester tester, WebViewProbe Function() probe, {bool tv = false, Platform platform = Platform.desktop}) async {
         final launched = await startWithBoundServices(
           tester,
+          platform: platform,
           createWebView: views.create,
           profiles: profiles,
           probe: () async => probe(),
@@ -762,6 +764,43 @@ void main() {
         },
         variant: TargetPlatformVariant.only(TargetPlatform.windows),
       );
+
+      testWidgets('the app follows a VPN that runs when it opens, and one that ends while it is away', (tester) async {
+        const vpn = MethodChannel('holebridge/vpn');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var running = true;
+        messenger.setMockMethodCallHandler(
+          vpn,
+          (call) async => switch (call.method) {
+            'status' => {'consent': true, 'running': running},
+            'dnsServers' => <String>[],
+            _ => null,
+          },
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(vpn, null));
+        await start(tester, () => none, platform: Platform.android);
+        // The engine's events are real ones, and following the VPN takes a few of them.
+        Future<void> settle() async {
+          for (var i = 0; i < 5; i++) {
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pumpAndSettle();
+          }
+        }
+
+        await settle();
+        bool vpnMode() => tester.widget<HostScreen>(find.byType(HostScreen)).vpnMode;
+        expect(vpnMode(), isTrue, reason: 'opened with the VPN running');
+
+        running = false;
+        for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await settle();
+        expect(vpnMode(), isFalse, reason: 'the VPN ended while the app was away');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
       // Android keeps the app itself out of its own VPN, so the app's WebView cannot resolve a VPN name. Any other
       // app can, so the system browser gets the name.

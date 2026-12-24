@@ -69,11 +69,12 @@ const (
 )
 
 // Timing of upstream's server: a handshake is remembered for handshakeClearWait, the record is announced
-// again every announceInterval so it does not lapse, and each walk of an announce or an unannounce is
+// again every announceInterval so it does not lapse, or after announceRetry when that failed, and each walk of an announce or an unannounce is
 // bounded.
 const (
 	handshakeClearWait = 10 * time.Second
 	announceInterval   = 5 * time.Minute
+	announceRetry      = 10 * time.Second
 	announceTimeout    = 30 * time.Second
 	unannounceTimeout  = 30 * time.Second
 	// headerExchangeWait is how long an admitted client has to finish the secret stream's header exchange. It is
@@ -83,6 +84,15 @@ const (
 	// a few nodes, so they are in long before this; upstream's analyzer waits the same way.
 	natAnalysisWait = 3 * time.Second
 )
+
+// relayPingInterval is how often the server pings its relays, upstream's 3 s. A client's handshake reaches this node
+// through them, and only while the router in front of this node remembers that it talks to them: many forget a UDP path
+// after 30 s.
+const relayPingInterval = 3 * time.Second
+
+// serverRelays is how many nodes a server announces to, as upstream's announcer (pickBest): each is pinged all the time.
+// When one stops answering, the record is announced again at once: this node is on another network, or the relay is gone.
+const serverRelays = 3
 
 // nsPeerHandshake is NS.PEER_HANDSHAKE, the Noise prologue of every handshake.
 var nsPeerHandshake = dhtNamespace(cmdPeerHandshake)
@@ -126,20 +136,26 @@ func (c *AcceptedConn) Relayed() bool {
 // maxHandshakes others are being decided gets no reply.
 // Keepalive is the interval of empty keepalive frames on each accepted connection's secret stream while it is
 // idle; zero disables them. Upstream's default is 5 s (connectionKeepAlive).
+// AnnounceFailed, which upstream does not have, is for a program that starts before its network is up: when it is set, a
+// first announce that no node stores does not fail Listen. It is called with the error, and the server announces again
+// after announceRetry until that works. Nil keeps upstream's behaviour: Listen fails.
 type ServerOptions struct {
-	Firewall     func(remotePublicKey [32]byte, payload HandshakePayload) bool
-	RelayThrough func(force bool) *[32]byte
-	Keepalive    time.Duration
+	Firewall       func(remotePublicKey [32]byte, payload HandshakePayload) bool
+	RelayThrough   func(force bool) *[32]byte
+	Keepalive      time.Duration
+	AnnounceFailed func(err error)
 }
 
 // Server accepts the connections made to one key pair on a DHT node.
 type Server struct {
-	d            *DHT
-	firewall     func(remotePublicKey [32]byte, payload HandshakePayload) bool
-	relayThrough func(force bool) *[32]byte // the relay policy, asked once per handshake
-	keepalive    time.Duration              // the keepalive interval of each accepted connection's secret stream
-	ctx          context.Context            // canceled by Close
-	cancel       context.CancelFunc         // cancels ctx
+	pingEvery      time.Duration // relayPingInterval; the tests shorten it before Listen
+	d              *DHT
+	firewall       func(remotePublicKey [32]byte, payload HandshakePayload) bool
+	relayThrough   func(force bool) *[32]byte // the relay policy, asked once per handshake
+	keepalive      time.Duration              // the keepalive interval of each accepted connection's secret stream
+	announceFailed func(error)                // ServerOptions.AnnounceFailed
+	ctx            context.Context            // canceled by Close
+	cancel         context.CancelFunc         // cancels ctx
 
 	mu            sync.Mutex
 	keyPair       noise.KeyPair
@@ -158,15 +174,17 @@ type Server struct {
 func (d *DHT) CreateServer(opts ServerOptions) *Server {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		d:            d,
-		firewall:     opts.Firewall,
-		relayThrough: opts.RelayThrough,
-		keepalive:    opts.Keepalive,
-		ctx:          ctx,
-		cancel:       cancel,
-		handshakes:   make(map[string][]byte),
-		holepunches:  make(map[uint64]*holepunchSlot),
-		conns:        make(chan *AcceptedConn),
+		pingEvery:      relayPingInterval,
+		d:              d,
+		firewall:       opts.Firewall,
+		relayThrough:   opts.RelayThrough,
+		keepalive:      opts.Keepalive,
+		announceFailed: opts.AnnounceFailed,
+		ctx:            ctx,
+		cancel:         cancel,
+		handshakes:     make(map[string][]byte),
+		holepunches:    make(map[uint64]*holepunchSlot),
+		conns:          make(chan *AcceptedConn),
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -185,7 +203,7 @@ func (d *DHT) CreateServer(opts ServerOptions) *Server {
 // Listen starts the server on the key pair kp. It announces kp on the DHT under the hash of its public key,
 // and keeps the route to this server on this node, so handshakes that reach the node are answered here. It
 // returns ErrKeyPairAlreadyUsed when another server on this DHT listens on kp, and the error of the announce
-// when no node stores the record, and then drops the route. The record is announced again every announceInterval
+// when no node stores the record, and then drops the route; with ServerOptions.AnnounceFailed it goes on instead. The record is announced again every announceInterval
 // until Close.
 func (s *Server) Listen(ctx context.Context, kp noise.KeyPair) error {
 	s.mu.Lock()
@@ -208,7 +226,8 @@ func (s *Server) Listen(ctx context.Context, kp noise.KeyPair) error {
 	s.mu.Unlock()
 
 	s.d.routes.set(target, route{peer: Peer{PublicKey: kp.Public[:]}, serve: s})
-	if err := s.announce(ctx, target, kp); err != nil {
+	err := s.announce(ctx, target, kp)
+	if err != nil && (s.announceFailed == nil || ctx.Err() != nil) {
 		s.d.routes.dropServer(target, s)
 		s.d.releaseKey(kp.Public, s)
 		s.mu.Lock()
@@ -216,30 +235,61 @@ func (s *Server) Listen(ctx context.Context, kp noise.KeyPair) error {
 		s.mu.Unlock()
 		return err
 	}
-	go s.reannounce(target, kp)
+	next := announceInterval
+	if err != nil {
+		s.announceFailed(err)
+		next = announceRetry
+	}
+	go s.reannounce(target, kp, next)
 	return nil
 }
 
-// reannounce announces the record again every announceInterval, until Close. A failed announce is tried
-// again at the next interval.
-func (s *Server) reannounce(target [32]byte, kp noise.KeyPair) {
-	t := time.NewTicker(announceInterval)
-	defer t.Stop()
+// reannounce keeps the server reachable until Close: it pings the relays every relayPingInterval, and announces the
+// record again every announceInterval, or as soon as a relay does not answer (upstream's announcer _background). A failed
+// announce is tried again after announceRetry. first is how long after now the first one is due.
+func (s *Server) reannounce(target [32]byte, kp noise.KeyPair, first time.Duration) {
+	due := time.Now().Add(first)
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-t.C:
-			s.announce(s.ctx, target, kp)
+		case <-time.After(s.pingEvery):
 		}
+		if s.pingRelays() && time.Now().Before(due) {
+			continue
+		}
+		next := announceInterval
+		if err := s.announce(s.ctx, target, kp); err != nil {
+			next = announceRetry
+		}
+		due = time.Now().Add(next)
 	}
+}
+
+// pingRelays pings every relay of the last announce, and reports whether all of them answered and still know this node's address. A server without
+// relays has none to lose: its last announce failed, and the next one is due soon.
+func (s *Server) pingRelays() bool {
+	relays := s.relayList()
+	var answered atomic.Int32
+	var wg sync.WaitGroup
+	for _, r := range relays {
+		wg.Go(func() {
+			// a relay that sees another address than it saw at the announce passes handshakes to the old one
+			seen, err := s.d.node.Observed(s.ctx, udpAddrOf(r.RelayAddress))
+			if err == nil && (Address{Host: seen.Host, Port: seen.Port}) == r.PeerAddress {
+				answered.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	return int(answered.Load()) >= len(relays)
 }
 
 // announce announces kp on target, within announceTimeout, and keeps the relays the record was stored on.
 func (s *Server) announce(ctx context.Context, target [32]byte, kp noise.KeyPair) error {
 	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
 	defer cancel()
-	relays, err := s.d.announceRelays(ctx, target, kp, nil)
+	relays, err := s.d.announceRelays(ctx, target, kp, nil, serverRelays)
 	s.mu.Lock()
 	s.relays = relays
 	s.mu.Unlock()

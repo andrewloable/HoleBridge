@@ -92,7 +92,8 @@ func (h *Host) LANKeys() []lan.Key {
 var expiryEvery = 10 * time.Second
 
 // Run listens on the DHT under the host key pair, then under each scoped key's, and serves sessions until ctx is done.
-// It returns nil when ctx is done and an error when a server cannot listen.
+// It returns nil when ctx is done and an error when a server cannot listen. No internet is not such an error: the server
+// announces its key once there is one (serverOptions).
 func (h *Host) Run(ctx context.Context) error {
 	h.lifeMu.Lock()
 	h.ctx = ctx
@@ -224,6 +225,8 @@ func (h *Host) serverOptions(ep *endpoint) hyperdht.ServerOptions {
 	opts := hyperdht.ServerOptions{
 		Firewall:  func(remote [32]byte, _ hyperdht.HandshakePayload) bool { return h.refuse(ep, remote) },
 		Keepalive: keepalive,
+		// without internet the LAN route still serves, so the host goes on and keeps trying
+		AnnounceFailed: func(err error) { h.log.Warn("not on the internet yet, trying again", "err", err) },
 	}
 	if h.relayServer != nil {
 		opts.RelayThrough = RelayThrough(h.relayServer, h.dht.NAT)

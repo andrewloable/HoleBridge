@@ -14,9 +14,11 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -36,17 +38,27 @@ const (
 	errUnknownCommand  = 1  // upstream's UNKNOWN_COMMAND error (lib/errors.js)
 	tableK             = 20 // nodes per bucket
 	tickInterval       = 5 * time.Second
-	pingTicks          = 8  // a random table node is pinged every 8 ticks
-	refreshTicks       = 60 // the table is refreshed every 60 ticks
-	maxChecks          = 10 // DOWN_HINT pings in flight at once
-	downHintsRateLimit = 50 // DOWN_HINT requests a node sends in one tick (upstream default 10 * 5)
+	pingTicks          = 8               // a random table node is pinged every 8 ticks
+	refreshTicks       = 60              // the table is refreshed every 60 ticks
+	maxChecks          = 10              // DOWN_HINT pings in flight at once
+	downHintsRateLimit = 50              // DOWN_HINT requests a node sends in one tick (upstream default 10 * 5)
+	bootLookupWait     = 5 * time.Second // bounds one lookup of the bootstrap names
 )
 
 // Config sets up one DHT node.
 type Config struct {
-	Bootstrap []string // host:port of the bootstrap nodes
+	Bootstrap []string // host:port of the bootstrap nodes; a host name need not resolve yet (bootAddrs)
 	Port      int      // UDP port to listen on
 	Ephemeral *bool    // false asks for a persistent node; nil and true keep the node ephemeral
+
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error) // nil for the system's resolver; a test sets it
+}
+
+// bootNode is a bootstrap node. addr is nil until its name has resolved.
+type bootNode struct {
+	host string
+	port uint16
+	addr *net.UDPAddr
 }
 
 // Node is a DHT node: a Kademlia routing table, the built-in commands and the custom commands that
@@ -61,10 +73,13 @@ type Node struct {
 	persistent bool        // our id goes out in requests and replies
 	persist    bool        // a New node with Ephemeral false: persistent once NAT sampling allows
 	nat        *natSampler // our address as peers report it, and whether our port is open
-	boot       []*net.UDPAddr
+	lookup     func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	ready      chan struct{} // closed when bootstrap is done
 	quit       chan struct{} // closed by Close
 	closeOnce  sync.Once
+
+	bootMu sync.Mutex // guards boot
+	boot   []bootNode
 
 	mu       sync.Mutex // guards table, handlers, checks, hints, rpc, nat, id and persistent
 	table    *table.Table
@@ -84,13 +99,16 @@ func New(cfg Config) (*Node, error) {
 // fixed address is persistent when cfg asks for it, and its id is the peer id of that address. That is
 // how upstream's DHT.bootstrapper seeds a bootstrap node with its own address before bootstrap.
 func open(cfg Config, ip net.IP) (*Node, error) {
-	var boot []*net.UDPAddr
+	var boot []bootNode
 	for _, s := range cfg.Bootstrap {
-		a, err := net.ResolveUDPAddr("udp4", s)
+		b, err := parseBootNode(s)
 		if err != nil {
 			return nil, err
 		}
-		boot = append(boot, a)
+		boot = append(boot, b)
+	}
+	if cfg.lookup == nil {
+		cfg.lookup = net.DefaultResolver.LookupNetIP
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip, Port: cfg.Port})
 	if err != nil {
@@ -107,6 +125,7 @@ func open(cfg Config, ip net.IP) (*Node, error) {
 		udp:      conn,
 		local:    local,
 		boot:     boot,
+		lookup:   cfg.lookup,
 		ready:    make(chan struct{}),
 		quit:     make(chan struct{}),
 		handlers: make(map[uint64]func(*Request) *Response),
@@ -129,6 +148,51 @@ func open(cfg Config, ip net.IP) (*Node, error) {
 	go n.bootstrap()
 	go n.upkeep()
 	return n, nil
+}
+
+// parseBootNode reads host:port, where host is a name or an IPv4 address.
+func parseBootNode(s string) (bootNode, error) {
+	host, p, err := net.SplitHostPort(s)
+	if err != nil {
+		return bootNode{}, err
+	}
+	port, err := strconv.ParseUint(p, 10, 16)
+	ip, notIP := netip.ParseAddr(host)
+	if err != nil || host == "" || (notIP == nil && !ip.Is4()) {
+		return bootNode{}, fmt.Errorf("dhtrpc: bootstrap node %q is not a name or an IPv4 address with a port", s)
+	}
+	b := bootNode{host: host, port: uint16(port)}
+	if notIP == nil {
+		b.addr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, b.port))
+	}
+	return b, nil
+}
+
+// bootAddrs returns the addresses of the bootstrap nodes. A name that does not resolve is left out, and looked up again at
+// the next call: a machine that starts before its router, or with its internet line down, still finds the network later.
+func (n *Node) bootAddrs(ctx context.Context) []*net.UDPAddr {
+	ctx, cancel := context.WithTimeout(ctx, bootLookupWait)
+	defer cancel()
+	n.bootMu.Lock()
+	defer n.bootMu.Unlock()
+	var wg sync.WaitGroup
+	for i := range n.boot {
+		if b := &n.boot[i]; b.addr == nil {
+			wg.Go(func() {
+				if ips, err := n.lookup(ctx, "ip4", b.host); err == nil && len(ips) > 0 {
+					b.addr = net.UDPAddrFromAddrPort(netip.AddrPortFrom(ips[0].Unmap(), b.port))
+				}
+			})
+		}
+	}
+	wg.Wait()
+	var addrs []*net.UDPAddr
+	for _, b := range n.boot {
+		if b.addr != nil {
+			addrs = append(addrs, b.addr)
+		}
+	}
+	return addrs
 }
 
 // Ready waits until the node has bootstrapped, or until ctx ends.
@@ -430,7 +494,7 @@ func (n *Node) bootstrap() {
 // findBoot asks each bootstrap node for the nodes nearest our id, in parallel.
 func (n *Node) findBoot() {
 	var wg sync.WaitGroup
-	for _, b := range n.boot {
+	for _, b := range n.bootAddrs(context.Background()) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

@@ -536,6 +536,35 @@ test('the UDP flows of an association are closed when its control connection clo
   }
 }))
 
+test('update keeps the flows of a service that stays, and closes those of an address that names another one', catchThrows(async (t) => {
+  const cleanup = []
+  try {
+    const { udp, calls, flows } = fakeUdp()
+    const front = newFront({ open: fakeOpen().open, udp, dns: fakeDns().dns })
+    cleanup.push(() => front.close())
+    const port = await within(front.listen(), 'listen')
+    t.is(front.port, port, 'port is the port listen resolved to')
+    const reply = await udpAssociate(port, cleanup)
+    const client = udpClient(cleanup)
+    client.send(datagram('198.18.0.2', 5000, b4a.from('a')), reply.port)
+    await until(() => flows.length === 1, 'the first flow opens')
+    client.send(datagram('198.18.0.3', 5000, b4a.from('b')), reply.port)
+    await until(() => flows.length === 2, 'the second flow opens')
+    front.update({
+      addresses: { '198.18.0.2': { host: 'living-room', service: 'web' }, '198.18.0.3': { host: 'living-room', service: 'other' } },
+      dns: fakeDns().dns
+    })
+    t.alike(flows.map((flow) => flow.closed), [false, true], 'only the flow of the address that changed is closed')
+    client.send(datagram('198.18.0.2', 5000, b4a.from('c')), reply.port)
+    await until(() => flows[0].sent.length === 2, 'the flow that stayed takes the next datagram')
+    client.send(datagram('198.18.0.3', 5000, b4a.from('d')), reply.port)
+    await until(() => flows.length === 3, 'the changed address opens a new flow')
+    t.alike(calls[2], { host: 'living-room', service: 'other' }, 'to its new service')
+  } finally {
+    await runCleanup(cleanup)
+  }
+}))
+
 test('bytes sent behind a CONNECT request reach the stream once it is open', catchThrows(async (t) => {
   const { open, pairs } = fakeOpen()
   const cleanup = []

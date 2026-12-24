@@ -21,12 +21,12 @@ interface VpnHost {
     /** Stops HoleBridgeVpnService. */
     fun stopService()
 
-    /** True while HoleBridgeVpnService is running. */
+    /** True while VPN mode is on: from [startService] until the tunnel ends, whoever ended it. */
     fun isServiceRunning(): Boolean
 
     /**
-     * The DNS servers of the underlying network, in the order the platform lists them.
-     * Empty by default, so a host without a network answer still works.
+     * Where the engine sends the DNS queries VPN mode does not answer itself: IPv4 addresses, with
+     * ":port" when it is not 53. Empty by default: nothing is forwarded.
      */
     fun dnsServers(): List<String> = emptyList()
 }

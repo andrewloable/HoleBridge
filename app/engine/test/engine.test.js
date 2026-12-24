@@ -482,7 +482,7 @@ test('a connect after HB-VERSION-MISMATCH starts a fresh search, and finds the h
       host = await createFakeHost({ testnet, key: TEST_KEY, appKey, services })
       const [again, extra] = await Promise.all([rig.request('connect', connectBody()), rig.request('connect', connectBody())])
       t.is(again.ok, true, 'the updated host is found')
-      t.is(extra.code, 'HB-USAGE', 'a second connect during the new search is refused as before')
+      t.alike(extra.ports, again.ports, 'a second connect during the new search gets the same answer')
       t.is(await echoTcp(portOf(again, 'web'), 'hello'), 'hello', 'its service answers')
     } finally {
       await quiet(() => rig.close())
@@ -997,6 +997,12 @@ test('a leading zero in an IPv4 address is refused: a VPN address, a DNS server 
     t.is(zero.code, 'HB-USAGE', 'vpn.start with the VPN address 198.18.00.2 replies HB-USAGE')
     const dns = await rig.request('vpn.start', { services: service('198.18.0.2'), dnsUpstream: ['08.8.8.8'] })
     t.is(dns.code, 'HB-USAGE', 'vpn.start with the DNS server 08.8.8.8 replies HB-USAGE')
+    for (const bad of ['127.0.0.1:0', '127.0.0.1:65536', '127.0.0.1:', '[::1]:53', 'fe80::1']) {
+      const refused = await rig.request('vpn.start', { services: service('198.18.0.2'), dnsUpstream: [bad] })
+      t.is(refused.code, 'HB-USAGE', `vpn.start with the DNS server ${bad} replies HB-USAGE`)
+    }
+    const local = await rig.request('vpn.start', { services: service('198.18.0.2'), dnsUpstream: ['127.0.0.1:5353'] })
+    t.ok(local.ok, 'vpn.start with the DNS server 127.0.0.1:5353 replies ok')
     const valid = await rig.request('vpn.start', { services: service('198.18.0.2'), dnsUpstream: ['8.8.8.8'] })
     t.ok(valid.ok, 'vpn.start with 198.18.0.2 and the DNS server 8.8.8.8 still replies ok')
     await rig.request('vpn.stop', {})

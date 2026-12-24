@@ -356,6 +356,8 @@ function createEngine({
       up: false,
       route: '', // the last route state the manager reported
       bound: null, // { session, result } of the last binding
+      listed: null, // { services, ports } as the last services event had them
+      ready: null, // settles once a host this one replaces has let go of its local ports
       closed: false,
       waking: false,
       limitLogged: false // HB-LIMIT-REACHED is logged once for the host, not once per session
@@ -498,6 +500,7 @@ function createEngine({
       const port = tcp[name] !== undefined ? tcp[name] : udpPorts[name]
       if (port !== undefined) ports.push({ service: name, port })
     }
+    h.listed = { services: wire, ports }
     emit('services', { host: h.host, list: wire, ports })
     return { route: session.route, services: wire, ports }
   }
@@ -651,7 +654,8 @@ function createEngine({
   // range, or a name or address given twice fails with HB-USAGE or HB-UNKNOWN-SERVICE.
   function planVpn(services, dnsUpstream) {
     for (const address of dnsUpstream) {
-      if (!isIPv4(address)) throw usage('a DNS server is not an IPv4 address')
+      const [, ip, port = '53'] = /^([\d.]+)(?::([1-9]\d{0,4}))?$/.exec(address) || []
+      if (!ip || !isIPv4(ip) || Number(port) > 65535) throw usage('a DNS server is not an IPv4 address, or one with a port')
     }
     const byAddress = {}
     const names = {}
@@ -710,7 +714,13 @@ function createEngine({
     const host = body.host
     if (host === '') throw usage('the host name is empty')
     const old = hosts.get(host)
-    if (old !== undefined && !sessions.stopped(host)) throw usage('the host is already connected')
+    if (old !== undefined && !sessions.stopped(host)) {
+      // The app was closed and opened again while VPN mode kept this engine running: it connects the hosts it has, and
+      // gets the state of the one that is here.
+      const same = old.key === body.key && b4a.equals(old.appKey, body.appKey) && old.bindAddress === body.bind
+      if (!same) throw usage('the host is already connected')
+      return attach(old)
+    }
     keys.normalize(body.key)
     if (!/^([0-9a-f]{64})?$/.test(body.identity)) throw usage('the identity is not 64 hex digits')
     if (!BINDS.includes(body.bind)) throw usage('bind is neither 127.0.0.1 nor 0.0.0.0')
@@ -738,11 +748,15 @@ function createEngine({
     hosts.set(host, h)
     // The search of old stopped on a final error (lib/routes.js). Once old has let go of its local ports, the ensure() below starts
     // a new route manager.
-    if (old !== undefined) {
-      await closeHost(old).catch(noop)
-      if (h.closed) throw usage('the host was closed')
-    }
+    h.ready = old === undefined ? Promise.resolve() : closeHost(old).catch(noop)
+    return attach(h)
+  }
 
+  // attach makes sure the registered host h has a session, and resolves with the connect reply.
+  async function attach(h) {
+    const host = h.host
+    await h.ready
+    if (h.closed) throw usage('the host was closed')
     // The reply comes when a route is chosen. A failed search keeps the host registered: it retries until close.
     let session
     try {
@@ -752,9 +766,9 @@ function createEngine({
       throw err
     }
     try {
-      const result = await bind(h, session)
+      const { route } = await bind(h, session)
       if (h.closed) throw usage('the host was closed')
-      return result
+      return { route, ...h.listed }
     } catch (err) {
       if (h.closed) throw err
       // The session is up but its ports are not: the host is dropped, so the app can show the fault and try again.
@@ -840,18 +854,23 @@ function createEngine({
   async function vpnStart({ services, dnsUpstream }) {
     await vpnTurn(async () => {
       const plan = planVpn(services, dnsUpstream)
-      await stopFront()
-      const made = new VpnFront({
-        addresses: plan.byAddress,
-        open: async (host, service) => openStream(need(host), service),
-        udp: (host, service) => flowFor(need(host), service),
-        // An undefined socketFactory takes VpnDns's default, the real UDP socket.
-        dns: new VpnDns({ names: plan.names, upstream: dnsUpstream, socketFactory: dnsSocketFactory }),
-        log
-      })
-      const port = await made.listen()
-      front = made
-      emit('vpn', { port, addresses: plan.list })
+      // An undefined socketFactory takes VpnDns's default, the real UDP socket.
+      const dns = new VpnDns({ names: plan.names, upstream: dnsUpstream, socketFactory: dnsSocketFactory })
+      if (front !== null) {
+        // The network stack stays on the front's port, and the connections through it go on.
+        front.update({ addresses: plan.byAddress, dns })
+      } else {
+        const made = new VpnFront({
+          addresses: plan.byAddress,
+          open: async (host, service) => openStream(need(host), service),
+          udp: (host, service) => flowFor(need(host), service),
+          dns,
+          log
+        })
+        await made.listen()
+        front = made
+      }
+      emit('vpn', { port: front.port, addresses: plan.list })
     })
   }
 

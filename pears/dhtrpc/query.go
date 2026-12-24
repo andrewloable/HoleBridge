@@ -35,6 +35,8 @@ type QueryOpts struct {
 	Internal bool
 	Value    []byte
 	Commit   func(ctx context.Context, r Reply) error
+	// CommitMax is how many of the closest nodes Commit is called on, the closest first. 0 means all of them.
+	CommitMax int
 }
 
 // Reply is a reply that a query keeps: the address it came from and the reply itself. Its Response
@@ -149,7 +151,7 @@ func (q *Query) Err() error {
 func (q *Query) run() {
 	q.addFromTable()
 	if len(q.pending) < tableK {
-		for _, b := range q.n.boot {
+		for _, b := range q.n.bootAddrs(q.ctx) {
 			q.add(b, nil)
 		}
 	}
@@ -372,9 +374,13 @@ func (q *Query) commit() {
 		q.finish(errTooFew)
 		return
 	}
-	errs := make([]error, len(q.closest))
+	closest := q.closest
+	if n := q.opts.CommitMax; n > 0 && n < len(closest) {
+		closest = closest[:n]
+	}
+	errs := make([]error, len(closest))
 	var wg sync.WaitGroup
-	for i, r := range q.closest {
+	for i, r := range closest {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

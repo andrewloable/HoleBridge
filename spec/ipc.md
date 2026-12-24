@@ -81,9 +81,12 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
   `pin` is the key's PIN, or empty: a secret. A connect that another server answers replies `ok` false with
   `HB-IDENTITY-CHANGED`, and one that needs a PIN with `HB-PIN-REQUIRED` or `HB-PIN-WRONG`; the `identity` or `pin` event
   that says more comes first. These three end the search, as `HB-VERSION-MISMATCH` does.
-- `connect` for a `host` that is already connected replies `ok` false with `HB-USAGE` and changes nothing.
-  The exception is a host whose search ended with one of those four codes: the new `connect` replaces it and
-  starts a fresh search.
+- `connect` for a `host` that is already connected, with the same `key`, `appKey` and `bind`, attaches to it: it
+  replies with the host's current route, services and ports, and closes nothing. An app that was closed and opened
+  again while VPN mode kept the engine running connects this way. With any other `key`, `appKey` or `bind` it
+  replies `ok` false with `HB-USAGE` and changes nothing.
+  For a host whose search ended with one of those four codes, the new `connect` replaces it and starts a fresh
+  search.
   A rename is a `close`, then a `connect` under the new name.
 - `close` ends the host's session and listeners and unregisters the host. It replies `ok` even for a host
   that is not connected.
@@ -92,7 +95,8 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 - `handoff.send`: `link` is the TV's link from `handoff.code`. `name`, `key` and `appKey` are the host the user picked.
 - `vpn.start`: `port` is the service's local listener port, kept for the engine's bookkeeping; the front routes
   by address, not by this port (point 7). `address` is the service's VPN address, in the range 198.18.0.0/16
-  ([architecture](../docs/architecture.md#vpn-mode-android-and-ios)). `dnsUpstream` is in point 7.
+  ([architecture](../docs/architecture.md#vpn-mode-android-and-ios)). `dnsUpstream` is in point 7. A `vpn.start` while
+  the front runs gives it the new services: its port and the open connections through it stay.
 - `testnet` points the engine at a local test DHT instead of the public one, for the app's end-to-end tests.
   `bootstrap` is 1 to 16 nodes, each an IPv4 `host:port`. The engine takes it only before it has made its DHT
   (a `connect`, `relay` or handoff request makes it); after that, and for a bad list, it replies `ok` false with
@@ -177,9 +181,11 @@ the docs where they say anything, and where they are silent, take the minimal op
 7. **VPN ports and DNS.** The network stack does not reach each service through its own listener. It
    connects to the engine's one local SOCKS5 front. In `vpn.start`, `port` is the service's local listener port,
    kept for the engine's bookkeeping; the front routes by address, not by this port. Dart assigns each service's
-   `address` from 198.18.0.0/16 and sends it. `dnsUpstream` is the device's DNS servers, which Dart reads from the
-   platform and sends, because the engine cannot read them. In the `vpn` event, `port` is the TCP port on 127.0.0.1
-   of the front. The front speaks SOCKS5 (RFC 1928) with no authentication, for CONNECT and UDP ASSOCIATE. The engine
+   `address` from 198.18.0.0/16 and sends it. `dnsUpstream` is the DNS servers the front forwards to, each an
+   IPv4 address, or `address:port` when the port is not 53. The engine cannot read the device's own servers, so Dart
+   gets the list from the platform. On Android it is one entry, a forwarder on 127.0.0.1 in the VPN's own process that
+   asks the system's resolver. In the `vpn` event, `port` is the TCP port on 127.0.0.1 of the front.
+   The front speaks SOCKS5 (RFC 1928) with no authentication, for CONNECT and UDP ASSOCIATE. The engine
    picks the port (an OS-chosen port), and the stack connects to it. The UDP ASSOCIATE reply gives BND.ADDR
    127.0.0.1 and the port of the front's UDP relay, which the stack sends its datagrams to.
    The front routes by destination address. CONNECT to a service's address, on any port, opens a stream to that

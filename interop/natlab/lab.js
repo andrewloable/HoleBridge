@@ -259,6 +259,26 @@ const scenarios = [
     same(r.route, 'direct', 'route')
     return seconds(r.ms)
   } },
+  { id: 'L2i', what: 'a host that nobody calls for 20 s at a time, behind routers that forget a UDP path after 10 s', where: 'away', forget: 10, run: async () => {
+    const got = []
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20000))
+      got.push(must(await connectOnce(false), `connect ${i + 1} of 6`).ms)
+    }
+    const all = got.map(seconds).join(', ')
+    if (Math.max(...got) > 2000) throw new Error(`a connect took over 2 s: ${all}`)
+    return all
+  } },
+  { id: 'L2n', what: 'the home line gets a new public address while the host runs', where: 'away', run: async () => {
+    must(await connectOnce(false), 'connect before')
+    sh(`ip -n carrier addr flush dev wan; ip -n carrier addr add 11.0.0.6/24 dev wan; ip netns exec carrier conntrack -F 2>/dev/null || true`)
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 15000))
+      return seconds(must(await connectOnce(false), 'connect after').ms)
+    } finally {
+      sh(`ip -n carrier addr flush dev wan; ip -n carrier addr add 11.0.0.4/24 dev wan; ip netns exec carrier conntrack -F 2>/dev/null || true`)
+    }
+  } },
   { id: 'L2m', what: 'client away on a link like mobile data (60 ms each way, 20 ms jitter, 1% loss), no relay', where: 'away', slow: true, run: () => coldStarts(50) },
   { id: 'L3', what: 'randomizing NAT at both ends, relay set: relay', where: 'away', relay: true, home: true, away: true, run: async () => {
     const r = must(await connectOnce(true), 'connect')
@@ -370,6 +390,9 @@ async function main() {
     sh(`ip netns exec mobile tc qdisc del dev wan root 2>/dev/null || true; ip netns exec mobile tc qdisc del dev lan root 2>/dev/null || true`)
     if (s.slow) for (const dev of ['wan', 'lan']) sh(`ip netns exec mobile tc qdisc add dev ${dev} root netem delay 60ms 20ms loss 1%`)
     sh(`ip -n host addr flush dev e0; ip -n host addr add ${s.at || '192.168.50.2'}/24 dev e0; ip -n host route replace default via 192.168.50.1`)
+    for (const ns of ['router', 'carrier']) {
+      for (const [key, usual] of [['udp_timeout', 30], ['udp_timeout_stream', 120]]) sh(`ip netns exec ${ns} sysctl -qw net.netfilter.nf_conntrack_${key}=${s.forget || usual}`)
+    }
     let host
     try {
       host = await startHost(s.relay === true)

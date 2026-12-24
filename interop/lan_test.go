@@ -414,6 +414,40 @@ func TestLan_EngineConnectsOverTheLANAndEchoesOneMebibyte(t *testing.T) {
 	}
 }
 
+// TestLan_WorksWithoutInternet: the host and the app both start while the bootstrap node's name does not resolve, as after a
+// power cut with the internet down. The host keeps running, and the engine connects over the LAN and reaches the service.
+func TestLan_WorksWithoutInternet(t *testing.T) {
+	bootstrap := []string{"bootstrap.invalid:49737"}
+	echoPort := StartEchoTCP(t)
+	appKey, hostKey := harnessKeys(t)
+	h, ports := startLANHost(t, bootstrap, hostKey, appKey, echoPort, nil)
+	h.awaitLog(t, "not on the internet yet", 40*time.Second)
+	engine := StartEngine(t, bootstrap)
+	if loop := engine.call(t, map[string]any{"cmd": "loopback-lan"}, harnessIOTimeout); !loop.OK {
+		t.Fatalf("loopback-lan: %s %s", loop.Code, loop.Detail)
+	}
+	reply := engine.call(t, map[string]any{
+		"cmd":    "connect",
+		"host":   "lan-home",
+		"key":    hostKey,
+		"appKey": hex.EncodeToString(appKey[:]),
+		"bind":   lanLoopback,
+		"ports":  []any{},
+		"lan":    lanConnectBlock(ports),
+	}, harnessConnectTimeout)
+	if !reply.OK || reply.Route != "lan" {
+		t.Fatalf("connect: ok %v, route %q, %s %s, want a session over the LAN", reply.OK, reply.Route, reply.Code, reply.Detail)
+	}
+	open := engine.call(t, map[string]any{"cmd": "open", "port": servicePort(t, reply, "echo")}, harnessIOTimeout)
+	if !open.OK {
+		t.Fatalf("open the echo service: %s", open.Detail)
+	}
+	sent := engine.call(t, map[string]any{"cmd": "send", "conn": open.Conn, "data": b64([]byte("offline"))}, harnessIOTimeout)
+	if !sent.OK || string(unb64(t, sent.Data)) != "offline" {
+		t.Fatalf("the echo over the LAN: ok %v, %s", sent.OK, sent.Detail)
+	}
+}
+
 // TestLan_FifthUnauthenticatedConnectionFromOneAddressIsClosedAtAccept: lanPerIPLimit connections from one address that send
 // no key are held open, each in its handshake. A fifth from the same address is closed at accept, at once, and the host logs
 // the refusal. The held connections are closed at the 5 s handshake deadline.

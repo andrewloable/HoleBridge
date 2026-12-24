@@ -638,8 +638,8 @@ no service traffic: the TV then connects to the home server itself.
 
 A relay is needed only when the networks at both ends change ports at random. In the NAT lab
 (`interop/natlab/`, simulated networks, a home server and a client away, no relay) a client connected
-directly on every first try when one end did that, whichever end it was (8 of 8 each way, within 7 s),
-and never when both did. A home server behind an ordinary router is the first case.
+directly when one end did that: on 8 of 8 first tries when it was the client's end, and on 6 of 8 when it
+was the home's (the app tries again after 30 s). It never connected when both did. A home server behind an ordinary router is the first case.
 - **Hidden, not deleted.** The app has no relay setting, `holebridge --help` and the user docs do not
   offer the relay commands, and no release check needs a relay. The Go relay, the engine's support for
   it, the protocol and their automated tests stay as they are, so it can come back without new design

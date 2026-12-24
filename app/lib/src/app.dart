@@ -6,7 +6,7 @@ import 'dart:io' as io show Platform;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MissingPluginException, MethodChannel;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -45,7 +45,7 @@ import 'vpn/vpn_controller.dart';
 /// The app version (app/pubspec.yaml), the engine's package version (app/engine/package.json, the only
 /// engine version there is) and the wire protocol version (docs/architecture.md, wire protocol v1).
 const _appVersion = '1.0.0';
-const _engineVersion = '0.0.0';
+const _engineVersion = '1.0.0';
 const _protocolVersion = '1';
 
 /// The code of an engine that did not start (spec/errors.json).
@@ -231,10 +231,25 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       _controller.addListener(_onController);
       WidgetsBinding.instance.addObserver(_lifecycle);
       _observing = true;
+      if (widget.platform == Platform.android) {
+        _onResume = AppLifecycleListener(onResume: _syncVpn);
+        _syncVpn();
+      }
     }
     _engine.value = _Engine.running;
     unawaited(_startDesktop());
   }
+
+  /// Calls [_syncVpn] each time the app returns to the front. Null before the engine has started.
+  AppLifecycleListener? _onResume;
+
+  /// Follows a VPN that went on while the app was closed, or that ended without the app.
+  void _syncVpn() => unawaited(
+    _vpn.sync().catchError((Object error, StackTrace stack) {
+      if (error is MissingPluginException) return; // no VPN mode in this build
+      FlutterError.reportError(FlutterErrorDetails(exception: error, stack: stack, library: 'vpn mode'));
+    }),
+  );
 
   /// The hosts the tray lists, as last sent, or null while there is no tray.
   String? _trayHosts;
@@ -297,6 +312,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       WidgetsBinding.instance.removeObserver(_lifecycle);
     }
     _observing = false;
+    _onResume?.dispose();
     unawaited(_links?.cancel());
     _vpn.dispose();
     _controller.dispose();

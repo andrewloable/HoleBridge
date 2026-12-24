@@ -498,7 +498,10 @@ as a simulation can. Real devices and networks are checked with the [checklist](
 | A first connect at home, and one from a guest network of the same router, where a punch cannot loop back | connects | direct, 0.1 s; both failed before the host named its private addresses |
 | Cold connects from a link with 60 ms delay each way, 20 ms jitter and 1% loss | 95%, p50 10 s, p95 20 s | 50 of 50; p50 0.7 s, p95 0.9 s |
 | A stream while the client leaves the house and comes back, 20 switches | 90% recover, p50 5 s, p95 15 s, no byte lost | 20 of 20, every byte; p50 3.1 s, p95 6.8 s |
-| One end changes ports at random, no relay | recorded | 8 of 8 connect directly, either end |
+| Only the client's end changes ports at random, no relay | recorded | 8 of 8 first tries direct, up to 9.2 s |
+| Only the home's end changes ports at random, no relay | recorded | 6 of 8 first tries direct, up to 6.6 s; the app tries again after 30 s |
+| A host nobody calls for 20 s at a time, behind routers that forget a UDP path after 10 s | 2 s | 6 of 6 in 0.1 s; it failed before the host pinged its DHT relays every 3 s |
+| The home line gets a new public address | reachable again within 15 s | connects in 0.1 s; it took up to 5 minutes before |
 | Both ends change ports at random, no relay | recorded | never connects |
 | Both ends change ports at random, with a relay | connects | relay, 0.2 s |
 

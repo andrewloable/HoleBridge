@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
 
 class VpnConfigTest {
 
@@ -41,14 +40,6 @@ class VpnConfigTest {
         assertEquals("198.18.255.254/16", config.addressCidr)
         assertEquals(1500, config.mtu)
         assertEquals("HoleBridge", config.sessionName)
-    }
-
-    @Test
-    fun dnsUpstreamReturnsTheLinkDnsServersInOrder() {
-        // The servers a fake LinkProperties would list, in the order it lists them.
-        val servers = listOf(InetAddress.getByName("10.0.0.2"), InetAddress.getByName("10.0.0.1"))
-
-        assertEquals(listOf("10.0.0.2", "10.0.0.1"), dnsUpstream(servers))
     }
 
     @Test

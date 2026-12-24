@@ -9,7 +9,9 @@
 // and turns VPN mode on in Settings. Then it prints "HB_VPN_E2E READY <dir>" and waits for <dir>/done (in this app's
 // temp directory, which the script writes with adb shell run-as) while the script sends the app to the background
 // and fetches http://web.host.internal/ and looks up example.com from the emulator's shell, which is the check.
-// The test itself checks the app side: the host is added, its web tile shows, and VPN mode turns on.
+// The test itself checks the app side: the host is added, its web tile shows, and VPN mode turns on. The script then
+// swipes the app away, writes <dir>/reopened and starts it again: this second start checks that Settings shows VPN mode
+// on, prints "HB_VPN_E2E REOPENED" and waits for <dir>/done.
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -20,6 +22,11 @@ import 'package:material_ui/material_ui.dart';
 
 const _link = String.fromEnvironment('HOLEBRIDGE_E2E_LINK');
 const _bootstrap = String.fromEnvironment('HOLEBRIDGE_TEST_BOOTSTRAP');
+
+final _vpnModeOn = find.byWidgetPredicate(
+  (w) => w is SwitchListTile && w.key == const Key('vpn-mode-switch') && w.value,
+  description: 'VPN mode switched on',
+);
 
 /// Pumps until [finder] finds a widget, or fails after [timeout].
 Future<void> _waitFor(WidgetTester tester, Finder finder, {Duration timeout = const Duration(seconds: 90)}) async {
@@ -53,6 +60,17 @@ void main() {
     if (done.existsSync()) done.deleteSync();
 
     app.main();
+    if (File('${dir.path}/reopened').existsSync()) {
+      // The second start: the script swiped the app away with VPN mode on, and opened it again.
+      await _waitFor(tester, find.byTooltip('Settings'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.byTooltip('Settings').last);
+      await _waitFor(tester, _vpnModeOn, timeout: const Duration(seconds: 30));
+      // ignore: avoid_print
+      print('HB_VPN_E2E REOPENED');
+      await _waitForFile(tester, done, const Duration(minutes: 3));
+      return;
+    }
     await _waitFor(tester, find.text('Paste link'));
     await Clipboard.setData(const ClipboardData(text: _link));
     await tester.tap(find.text('Paste link'));
@@ -64,13 +82,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings').last);
     await _waitFor(tester, find.byKey(const Key('vpn-mode-switch')));
     await tester.tap(find.byKey(const Key('vpn-mode-switch')));
-    await _waitFor(
-      tester,
-      find.byWidgetPredicate(
-        (w) => w is SwitchListTile && w.key == const Key('vpn-mode-switch') && w.value,
-        description: 'VPN mode switched on',
-      ),
-    );
+    await _waitFor(tester, _vpnModeOn);
 
     // ignore: avoid_print
     print('HB_VPN_E2E READY ${dir.path}');

@@ -131,11 +131,12 @@ function defaultSocketFactory() {
 }
 
 // VpnDns answers queries for the names in names (the output of allocate) and forwards the rest. upstream is
-// a list of IPv4 addresses; each is asked in turn on port 53, from a socket made by socketFactory(), and the
-// first reply with the query's id from that address wins. handle(queryBuf) resolves with the reply bytes and
+// a list of IPv4 addresses, each with ':port' when it is not 53; each is asked in turn, from a socket made by
+// socketFactory(), and the first reply with the query's id from that address wins. An upstream has 5 s: on Android it is
+// the system's own resolver, which asks the network's servers one after the other. handle(queryBuf) resolves with the reply bytes and
 // never rejects. Names are matched case-insensitively.
 class VpnDns {
-  constructor({ names, upstream, socketFactory = defaultSocketFactory, timeoutMs = 2000 }) {
+  constructor({ names, upstream, socketFactory = defaultSocketFactory, timeoutMs = 5000 }) {
     this.names = new Map(
       Object.entries(names).map(([name, address]) => [name.toLowerCase(), b4a.from(address.split('.').map(Number))])
     )
@@ -164,7 +165,8 @@ class VpnDns {
 
   // ask sends queryBuf to one upstream and resolves with its reply, or null on timeout or error. The socket
   // is bound to IPv4 and closed before it resolves.
-  async ask(host, queryBuf) {
+  async ask(upstream, queryBuf) {
+    const [host, port = UPSTREAM_PORT] = upstream.split(':')
     let socket = null
     try {
       socket = this.socketFactory()
@@ -179,7 +181,7 @@ class VpnDns {
           if (from.host !== host || msg.length < 12 || msg[0] !== queryBuf[0] || msg[1] !== queryBuf[1]) return
           finish(b4a.from(msg))
         })
-        socket.send(queryBuf, UPSTREAM_PORT, host).catch(() => finish(null))
+        socket.send(queryBuf, Number(port), host).catch(() => finish(null))
       })
     } catch {
       return null

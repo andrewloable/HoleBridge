@@ -63,19 +63,20 @@ func dhtNamespace(cmd byte) [32]byte {
 // target with a LOOKUP and sends the ANNOUNCE, with the token of each closest node. It returns an error
 // when no node answers, as upstream's announce fails when no commit goes through.
 func (d *DHT) Announce(ctx context.Context, target [32]byte, kp noise.KeyPair, relays []PeerAddr) error {
-	_, err := d.announceRelays(ctx, target, kp, relays)
+	_, err := d.announceRelays(ctx, target, kp, relays, 0)
 	return err
 }
 
 // announceRelays is Announce, and it also returns the relays the record was stored on: each node that took the
 // ANNOUNCE, with its address and our address as that node sees it (upstream announcer relays). A node that
-// answers with an error code did not take it.
-func (d *DHT) announceRelays(ctx context.Context, target [32]byte, kp noise.KeyPair, relays []PeerAddr) ([]RelayInfo, error) {
+// answers with an error code did not take it. It announces to the most closest nodes, or to all of them when most is 0.
+func (d *DHT) announceRelays(ctx context.Context, target [32]byte, kp noise.KeyPair, relays []PeerAddr, most int) ([]RelayInfo, error) {
 	var mu sync.Mutex
 	var stored []RelayInfo
 	q := d.node.Query(ctx, dhtrpc.QueryOpts{
-		Target:  target[:],
-		Command: cmdLookup,
+		Target:    target[:],
+		Command:   cmdLookup,
+		CommitMax: most,
 		Commit: func(ctx context.Context, r dhtrpc.Reply) error {
 			resp, err := d.sendSigned(ctx, r, target, cmdAnnounce, nsAnnounce, Peer{PublicKey: kp.Public[:], RelayAddresses: relays}, kp)
 			if err != nil {

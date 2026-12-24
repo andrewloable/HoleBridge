@@ -144,7 +144,8 @@ func (s *natSampler) info() NATInfo {
 // address the port has sent to, so only then does an answer show that the port is open to everyone. One send per node
 // is enough, since one answer is; behind a NAT the probe takes requestWait.
 func (n *Node) probePort() *natSampler {
-	if len(n.boot) == 0 {
+	boot := n.bootAddrs(context.Background())
+	if len(boot) == 0 {
 		return nil
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: n.local.IP})
@@ -156,14 +157,14 @@ func (n *Node) probePort() *natSampler {
 	rpc := n.rpc
 	n.mu.Unlock()
 	req := Request{Internal: true, Command: cmdPingNAT, Value: binary.LittleEndian.AppendUint16(nil, uint16(n.local.Port))}
-	answers := make(chan *Response, len(n.boot))
-	for _, b := range n.boot {
+	answers := make(chan *Response, len(boot))
+	for _, b := range boot {
 		go func() {
 			resp, _ := rpc.requestFrom(context.Background(), conn, b, req, 0, nil)
 			answers <- resp
 		}()
 	}
-	for range n.boot {
+	for range boot {
 		if resp := <-answers; resp != nil {
 			probe := newNATSampler(n.local.Port)
 			probe.add(resp.To.Host.String(), int(resp.To.Port))

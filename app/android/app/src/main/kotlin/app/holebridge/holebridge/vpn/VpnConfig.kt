@@ -1,8 +1,5 @@
 package app.holebridge.holebridge.vpn
 
-import android.net.LinkProperties
-import java.net.InetAddress
-
 /**
  * The VpnService.Builder settings for VPN mode (docs/architecture.md, VPN mode).
  *
@@ -33,16 +30,3 @@ data class VpnConfig(
         )
     }
 }
-
-/**
- * The DNS servers of the underlying network, as strings, in the order the
- * platform lists them.
- */
-fun dnsUpstream(linkProperties: LinkProperties): List<String> = dnsUpstream(linkProperties.dnsServers)
-
-/**
- * The conversion behind [dnsUpstream]. LinkProperties is final, so the unit tests
- * call this overload with the server list instead of a fake LinkProperties.
- */
-fun dnsUpstream(servers: List<InetAddress>): List<String> =
-    servers.map { requireNotNull(it.hostAddress) { "DNS server without an address" } }

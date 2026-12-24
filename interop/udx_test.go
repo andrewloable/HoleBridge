@@ -481,6 +481,9 @@ func TestUDX_Messages(t *testing.T) {
 			if err := st.SendMessage(udxMessageBody(uint32(i))); err != nil {
 				t.Fatalf("send message %d: %v", i, err)
 			}
+			if i%32 == 31 {
+				time.Sleep(5 * time.Millisecond) // a burst of all of them can overflow the peer's receive buffer
+			}
 		}
 		// The messages travel on their own, so the JS side may not have read them yet. Ask until they all
 		// have arrived or the deadline passes.

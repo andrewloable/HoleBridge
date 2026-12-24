@@ -50,44 +50,53 @@ class HoleBridgeVpnService(
     /** The TUN fd this service owns, or null when no tunnel is up. Main thread only. */
     private var tun: ParcelFileDescriptor? = null
 
-    private val stackThread: ExecutorService =
-        Executors.newSingleThreadExecutor { Thread(it, "holebridge-tun") }
+    /** The front port the stack was last started with. Main thread only. */
+    private var port = 0
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // The system requires startForeground within 5 seconds of startForegroundService,
         // so it comes first, on every start, including one that finds the tunnel already up.
         startForegroundWithNotification()
-        if (tun != null) return START_NOT_STICKY
-
         val socksPort = intent?.getIntExtra(EXTRA_SOCKS_PORT, 0) ?: 0
+        val current = tun
+        if (current != null && socksPort == port) return START_NOT_STICKY
         if (socksPort !in 1..65535) {
-            stopSelf(startId)
+            if (current == null) end(startId)
             return START_NOT_STICKY
         }
 
         val config = VpnConfig.build(packageName)
-        val fd = establish(config)
+        val fd = current ?: establish(config)
         if (fd == null) {
             // Consent was revoked, or another VPN took the device's one VPN slot.
-            stopSelf(startId)
+            end(startId)
             return START_NOT_STICKY
         }
         tun = fd
+        port = socksPort
+        running = true // again: the end of an earlier instance may have cleared it after the start call
         stackThread.execute {
+            // The engine was restarted, and its front has a new port: the stack moves to it, on the same TUN.
+            if (current != null) stack.stop()
             val rc = stack.start(fd.fd, socksPort, config.mtu)
             mainHandler.post { onStackStarted(fd, rc) }
         }
         return START_NOT_STICKY
     }
 
+    /** Main thread. Ends a start that made no tunnel. */
+    private fun end(startId: Int) {
+        running = false
+        stopSelf(startId)
+    }
+
     /** Main thread. Runs once the stack's start has returned on [stackThread]. */
     private fun onStackStarted(fd: ParcelFileDescriptor, rc: Int) {
         // A stop came first. That stop has already queued the close of this fd.
         if (tun !== fd) return
-        if (rc == 0) {
-            running = true
-        } else {
+        if (rc != 0) {
             // The errno only: no addresses, ports or packets.
             Log.e(TAG, "VPN stack did not start, errno ${-rc}")
             stopTunnel()
@@ -161,7 +170,6 @@ class HoleBridgeVpnService(
 
     override fun onDestroy() {
         stopTunnel()
-        stackThread.shutdown() // a stop already queued still runs
         super.onDestroy()
     }
 
@@ -178,16 +186,19 @@ class HoleBridgeVpnService(
         /** The intent extra with the engine's SOCKS5 front port, set by the start that launches this service. */
         const val EXTRA_SOCKS_PORT = "socksPort"
 
+        /** One for the process: a service started right after another ended waits for that one's stop. */
+        private val stackThread: ExecutorService =
+            Executors.newSingleThreadExecutor { Thread(it, "holebridge-tun") }
+
         private const val TAG = "HoleBridgeVpn"
         private const val CHANNEL_ID = "holebridge-vpn"
         private const val NOTIFICATION_ID = 1
 
         /**
-         * True while the stack runs: the start returned 0 and no stop has begun.
-         * Read by the activity's VpnHost.isServiceRunning().
+         * True while VPN mode is on: from the activity's start call until the tunnel ends, also when the
+         * system or another VPN ended it. Read by the activity's VpnHost.isServiceRunning().
          */
         @Volatile
         var running: Boolean = false
-            private set
     }
 }

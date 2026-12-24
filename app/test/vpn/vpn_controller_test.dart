@@ -67,6 +67,9 @@ class _World {
   /// What prepare answers: true for consent given, false for refused.
   bool consent = true;
 
+  /// What the channel's status says of the VPN service.
+  bool running = false;
+
   /// Whether the engine refuses vpn.start.
   bool refuseVpn = false;
 
@@ -121,6 +124,8 @@ class _World {
           return world.consent;
         case 'dnsServers':
           return _dns;
+        case 'status':
+          return {'consent': world.consent, 'running': world.running};
         default:
           return null;
       }
@@ -285,6 +290,40 @@ void main() {
       expect(world.engine.requestsOf<VpnStopRequest>(), hasLength(1));
       expect(world.callsOf('stop'), hasLength(1));
       expect(vpn.enabled, isFalse);
+    });
+
+    test('sync() takes over a VPN that runs since before the app was opened, without asking for consent', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      final vpn = world.vpn();
+      world.running = true;
+
+      await vpn.sync();
+
+      expect(vpn.enabled, isTrue);
+      expect(world.callsOf('prepare'), isEmpty);
+      final start = world.engine.requestsOf<VpnStartRequest>().single;
+      expect(start.services, hasLength(3), reason: 'the names of every host stay up');
+      expect(start.dnsUpstream, _dns);
+      expect(world.callsOf('start').single.arguments, {'socksPort': _frontPort});
+
+      await vpn.sync();
+      expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(1), reason: 'a second sync has nothing to do');
+    });
+
+    test('sync() turns VPN mode off when the system or another VPN app ended the VPN', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      final vpn = world.vpn();
+      await vpn.sync();
+      expect(world.engine.requestsOf<VpnStopRequest>(), isEmpty, reason: 'off and not running: nothing to do');
+      await vpn.enable();
+
+      await vpn.sync();
+
+      expect(vpn.enabled, isFalse);
+      expect(world.engine.requestsOf<VpnStopRequest>(), hasLength(1));
+      expect(world.callsOf('stop'), isEmpty, reason: 'the service has ended already');
     });
 
     test('a new service from a services event re-sends vpn.start; the same services send nothing', () async {

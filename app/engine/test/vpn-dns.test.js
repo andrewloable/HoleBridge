@@ -258,6 +258,18 @@ test('a query for example.com is forwarded to a fake upstream on 127.0.0.1 and i
   }
 }))
 
+test('an upstream with a port is asked on that port', catchThrows(async (t) => {
+  const upstream = fakeUpstream((query) => answerFor(query))
+  try {
+    // The default socket factory: the query goes to the port itself, not through a redirect from port 53.
+    const dns = new VpnDns({ names: {}, upstream: [`${LOOPBACK}:${upstream.port}`], timeoutMs: 1000 })
+    const query = buildQuery(0x4343, 'example.com', TYPE_A)
+    t.ok(b4a.equals(await within(dns.handle(query), 'handle'), answerFor(query)), 'its answer comes back')
+  } finally {
+    upstream.close()
+  }
+}))
+
 test('no upstream answer within the timeout returns SERVFAIL', catchThrows(async (t) => {
   const upstream = fakeUpstream(() => null)
   const factory = forwardingFactory(upstream.port)

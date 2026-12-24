@@ -11,6 +11,8 @@
 #   - http://web.host.internal/ returns the target's page (the name resolves through the VPN, the request reaches the
 #     service through the tunnel);
 #   - example.com still resolves (the VPN forwards other DNS queries).
+# It checks this again after the host gets a new service, after the app is swiped away, after the device leaves its Wi-Fi
+# (when it has one), and after the app is opened again and sent to the background.
 # Every process it started is stopped on exit, the emulator too when this script booted it.
 #
 # Usage: cd app && tool/run_vpn_e2e.sh
@@ -157,36 +159,70 @@ if ! applog | grep -q 'HB_VPN_E2E READY'; then
   die "the test failed before VPN mode was on"
 fi
 dir="$(applog | sed -nE 's/.*HB_VPN_E2E READY ([^ ]+).*/\1/p' | head -n 1 | tr -d '\r')"
-shell input keyevent KEYCODE_HOME
-sleep 3
 
 # The checks, from the emulator's shell (uid shell, which the VPN covers; the app itself is left out of it).
-page="$(shell "printf 'GET / HTTP/1.0\r\nHost: web.host.internal\r\n\r\n' | nc -w 10 web.host.internal 80" | tr -d '\r' || true)"
-named="$(shell ping -c 1 -W 2 web.host.internal 2>&1 | head -n 1 | tr -d '\r' || true)"
-other="$(shell ping -c 1 -W 2 example.com 2>&1 | head -n 1 | tr -d '\r' || true)"
-shell run-as "$pkg" touch "$dir/done"
-# The test can only finish in the foreground: a backgrounded app draws no frames.
-shell am start -n "$pkg/.MainActivity" >/dev/null 2>&1
-wait_for 60 "the test finishing" sh -c "'$adb' -s $serial logcat -d -s flutter:I | grep -qE 'All tests passed|Some tests failed'"
-
 failed=0
-if grep -qF "$marker" <<<"$page"; then
-  say "ok: http://web.host.internal/ returned the target's page"
-else
-  say "not ok: http://web.host.internal/ did not return the target's page"
-  failed=1
+check() { # check <what> <command...>
+  local what="$1"
+  shift
+  if "$@"; then say "ok: $what"; else say "not ok: $what"; failed=1; fi
+}
+# serves <service>: http://<service>.host.internal/ returns the target's page, within 30 s.
+serves() {
+  local end=$((SECONDS + 30)) page
+  while :; do
+    page="$(shell "printf 'GET / HTTP/1.0\r\nHost: $1.host.internal\r\n\r\n' | nc -w 5 $1.host.internal 80" 2>/dev/null | tr -d '\r' || true)"
+    if grep -qF "$marker" <<<"$page"; then return 0; fi
+    [ "$SECONDS" -lt "$end" ] || return 1
+    sleep 1
+  done
+}
+pinged() { shell ping -c 1 -W 2 "$1" 2>&1 | head -n 1 | tr -d '\r' || true; }
+named() { [[ "$(pinged web.host.internal)" =~ \(198\.18\.[0-9]+\.[0-9]+\) ]]; }
+others() { [[ "$(pinged example.com)" =~ ^PING\ example\.com\ \( ]]; }
+
+shell input keyevent KEYCODE_HOME
+sleep 3
+check "http://web.host.internal/ returned the target's page" serves web
+check "web.host.internal resolves to its VPN address" named
+check "example.com still resolves (DNS forwarding)" others
+
+# A service the host gets while VPN mode is on.
+"$work/holebridge" --config "$work/host" service add extra "127.0.0.1:$http_port" --kind http >/dev/null
+check "a service added while VPN mode is on is reached by name" serves extra
+check "the service from before is still reached" serves web
+
+# The app swiped away from the recent apps: its task goes, the VPN service keeps the process.
+task="$(shell dumpsys activity activities | sed -nE "s/.*Task\{[0-9a-f]+ #([0-9]+) .*$pkg.*/\1/p" | head -n 1)"
+[ -n "$task" ] || die "the app's task was not found"
+shell am stack remove "$task" >/dev/null
+sleep 3
+check "with the app closed, web is still reached by name" serves web
+check "with the app closed, example.com still resolves" others
+if [ "$(shell settings get global wifi_on | tr -d '\r')" = 1 ]; then
+  shell svc wifi disable
+  sleep 5
+  check "after a move from Wi-Fi to mobile data, example.com still resolves" others
+  check "after a move from Wi-Fi to mobile data, web is still reached by name" serves web
+  shell svc wifi enable
+  sleep 5
 fi
-if [[ "$named" =~ \(198\.18\.[0-9]+\.[0-9]+\) ]]; then
-  say "ok: web.host.internal resolves to its VPN address"
-else
-  say "not ok: web.host.internal did not resolve to a VPN address"
-  failed=1
-fi
-if [[ "$other" =~ ^PING\ example\.com\ \( ]]; then
-  say "ok: example.com still resolves (DNS forwarding)"
-else
-  say "not ok: example.com did not resolve"
-  failed=1
+
+# The app opened again: it must know that VPN mode is on, and leave the engine running in the background.
+shell run-as "$pkg" touch "$dir/reopened"
+"$adb" -s "$serial" logcat -c
+shell am start -n "$pkg/.MainActivity" >/dev/null
+wait_for 120 "the reopened app's answer" sh -c \
+  "'$adb' -s $serial logcat -d -s flutter:I | grep -qE 'HB_VPN_E2E REOPENED|Some tests failed'"
+if applog | grep -q 'HB_VPN_E2E REOPENED'; then
+  say "ok: the reopened app shows VPN mode on"
+  shell input keyevent KEYCODE_HOME
+  sleep 5
+  check "with the reopened app in the background, web is still reached by name" serves web
+  shell run-as "$pkg" touch "$dir/done"
+  # The test can only finish in the foreground: a backgrounded app draws no frames.
+  shell am start -n "$pkg/.MainActivity" >/dev/null 2>&1
+  wait_for 60 "the test finishing" sh -c "'$adb' -s $serial logcat -d -s flutter:I | grep -qE 'All tests passed|Some tests failed'"
 fi
 if applog | grep -q 'All tests passed'; then
   say "ok: the integration test passed"

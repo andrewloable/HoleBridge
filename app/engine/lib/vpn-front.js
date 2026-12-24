@@ -26,8 +26,10 @@
 //   ("too many DNS queries, a query is dropped"), each once per association; and for maxControls ("too many VPN front
 //   connections, one is closed"), once for the front, again only after some control connection has closed and
 //   logRearmMs has passed since the last such line.
-// - listen() -> Promise<port>; close() -> Promise. close() destroys every control connection, with its streams and
-//   flows, and stops the server.
+// - listen() -> Promise<port>, also in port; close() -> Promise. close() destroys every control connection, with its
+//   streams and flows, and stops the server.
+// - update({ addresses, dns }) takes new services while the front runs. The port and the open connections stay; only the
+//   UDP flows of an address that no longer names the same service are closed.
 // - Limits (docs/architecture.md, "Limits"): maxControls control connections (1024, streams in total); maxFlows flows
 //   per UDP association (256) and maxFlowsTotal over all associations (4096); maxDns DNS queries in flight (256);
 //   maxDatagram bytes per service datagram (1144). A DNS query is held to 2048 bytes and a DNS reply to 1490 bytes
@@ -218,7 +220,25 @@ class VpnFront {
       throw new Error('the VPN front is closed')
     }
     this.#server = server
-    return server.address().port
+    this.port = server.address().port
+    return this.port
+  }
+
+  update({ addresses, dns }) {
+    const old = this.#addresses
+    this.#addresses = addresses
+    this.#dns = dns
+    for (const { association } of this.#controls) {
+      if (association === null) continue
+      for (const [key, flow] of association.flows) {
+        const address = key.slice(0, key.indexOf(':'))
+        const now = Object.hasOwn(addresses, address) ? addresses[address] : null
+        if (now !== null && now.host === old[address].host && now.service === old[address].service) continue
+        association.flows.delete(key)
+        this.#flowCount--
+        flow.close()
+      }
+    }
   }
 
   // close() destroys every control connection, with its stream and its UDP flows, and stops the server. It resolves
