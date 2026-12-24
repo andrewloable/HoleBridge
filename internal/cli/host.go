@@ -278,16 +278,16 @@ func printBanner(out io.Writer, first, block, hint string, rh runningHost, lanOn
 	}
 }
 
-// internetLine returns the Internet line of the banner from the node's NAT state, worded as the status line is (see
-// natLine in status.go), without the address. A state that no peer has reported yet is unknown.
+// internetLine returns the Internet line of the banner and of holebridge status from the node's NAT state, without the
+// address. A state that no peer has reported yet is unknown. Randomized comes before Firewalled, which is set with it.
 func internetLine(n dhtrpc.NATInfo) string {
 	switch {
 	case n.Host == "":
 		return "Internet: unknown (no peer has reported our address yet)"
 	case n.Randomized:
-		return "Internet: not reachable (NAT: random, the ports change, so some mobile networks may not connect)"
+		return "Internet: behind a NAT that changes ports (NAT: random, the ports change, so some mobile networks may not connect)"
 	case n.Firewalled:
-		return "Internet: not reachable (no ping has reached us from outside yet)"
+		return "Internet: behind a router or firewall (NAT: consistent, so devices can connect directly)"
 	}
 	return "Internet: reachable (NAT: consistent)"
 }

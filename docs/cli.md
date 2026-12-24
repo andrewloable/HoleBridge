@@ -175,8 +175,13 @@ Key: 7KQ-M4X-9TR
      █ ███ █ ▀▄ █ ███ █      https://holebridge.loable.tech/k#7KQM4X9TR.<application key>
      ▀▀▀▀▀▀▀ ▀▀ ▀▀▀▀▀▀▀
 LAN: listening on 192.168.1.10
-Internet: reachable (NAT: consistent)
+Internet: behind a router or firewall (NAT: consistent, so devices can connect directly)
 ```
+
+The Internet line, here and in `holebridge status`, tells how the home line behaves. Behind most home
+routers it reads as above. "The ports change" means a line, often one behind carrier NAT, that a phone
+on a mobile network of the same kind cannot reach. "Reachable" means the port is open to everyone, as on
+a server with a public address. "Unknown" means there is no answer from the internet yet.
 
 The Hosting line lists the services sorted by name, not in the order they were added.
 

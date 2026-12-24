@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andrewloable/HoleBridge/internal/status"
+	"github.com/andrewloable/HoleBridge/pears/dhtrpc"
 )
 
 // serveWait bounds how long a test waits for the control socket to answer, or for it to stop.
@@ -114,6 +115,26 @@ func TestStatusListsServicesAndSessions(t *testing.T) {
 		}
 		if !lineHas(stdout, words...) {
 			t.Errorf("no line lists the session on route %s with its streams, flows and bytes; stdout:\n%s", se.Route, stdout)
+		}
+	}
+}
+
+// A NAT that changes ports is never reachable either, so the snapshot has both flags set. The line must name the
+// ports, because they decide whether a phone on such a network can connect at all.
+func TestStatusSaysThatThePortsChange(t *testing.T) {
+	for _, random := range []bool{true, false} {
+		dir := shortDir(t)
+		nat := dhtrpc.NATInfo{Host: "192.0.2.20", Port: 27421, Firewalled: true, Randomized: random}
+		if random {
+			nat.Port = 0
+		}
+		serveStatus(t, dir, status.Status{NAT: nat})
+		stdout, stderr, err := callCommand(statusCmd, dir)
+		if err != nil {
+			t.Fatalf("%v (stderr %q)", err, stderr)
+		}
+		if got := lineHas(stdout, "Internet:", "the ports change"); got != random {
+			t.Errorf("randomized %v: the ports change = %v: %q", random, got, stdout)
 		}
 	}
 }

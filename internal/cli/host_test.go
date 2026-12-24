@@ -1079,8 +1079,8 @@ func TestHostBannerInternetLineStatesTheNATState(t *testing.T) {
 		want string
 	}{
 		{"no peer has reported the address", dhtrpc.NATInfo{}, "Internet: unknown (no peer has reported our address yet)"},
-		{"no ping from outside yet", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true}, "Internet: not reachable (no ping has reached us from outside yet)"},
-		{"randomized ports", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true, Randomized: true}, "Internet: not reachable (NAT: random, the ports change, so some mobile networks may not connect)"},
+		{"an ordinary home router", dhtrpc.NATInfo{Host: "192.0.2.20", Port: 27421, Firewalled: true}, "Internet: behind a router or firewall (NAT: consistent, so devices can connect directly)"},
+		{"randomized ports", dhtrpc.NATInfo{Host: "192.0.2.20", Firewalled: true, Randomized: true}, "Internet: behind a NAT that changes ports (NAT: random, the ports change, so some mobile networks may not connect)"},
 		{"consistent", dhtrpc.NATInfo{Host: "192.0.2.20", Port: 27421}, "Internet: reachable (NAT: consistent)"},
 	}
 	for _, c := range cases {

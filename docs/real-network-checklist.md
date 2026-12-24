@@ -138,9 +138,9 @@ host's line says that the ports change. Such a pair needs a relay, which is not 
    the badge shows after the switch.
 4. Note whether the video continues from the same point, or restarts, or shows an error page.
 
-**Expected:** playback continues from the same point, with no error page. A short stall is recorded in
-seconds. The stall limit is open point 4: until the owner sets it, record the seconds and do not mark
-the item as passed.
+**Expected:** playback continues from the same point within 15 seconds, with no error page. Record the
+stall in seconds.
+**Fail:** a longer stall, a restart from the beginning, or an error page.
 
 | Date | Devices and OS versions | Network type (each end) | Route shown (before, after) | Pass or fail | Notes (stall in seconds) |
 |---|---|---|---|---|---|
@@ -323,8 +323,8 @@ These are choices the docs have not made. The checklist does not make them; the 
 3. **The 2-minute clock (item 8).** The docs do not say where the clock starts and stops. This page
    starts it at the store install and stops it at the first Open, so the re-scan after installing counts.
    The owner confirms or changes this.
-4. **Stall limit (item 4).** The roadmap gives no number. The owner sets the longest acceptable stall
-   before the run.
+4. **Stall limit (item 4).** Settled 2026-12-24: 15 seconds. In the NAT lab, 20 switches stalled 3.1 s
+   (median) and 6.8 s (95th percentile); a real phone also has to bring up mobile data.
 5. **Carrier NAT (item 3).** Settled 2026-12-23: the host stays on its home line, whatever that line's NAT
    is, and only the client uses mobile data. No item needs a relay ([decisions](decisions.md) D42).
 6. **Network for the direct run (item 2).** The page asks for another network that is not mobile data,

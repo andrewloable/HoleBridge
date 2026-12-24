@@ -5,13 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"strconv"
 	"text/tabwriter"
 
 	"github.com/andrewloable/HoleBridge/internal/errs"
 	"github.com/andrewloable/HoleBridge/internal/status"
-	"github.com/andrewloable/HoleBridge/pears/dhtrpc"
 )
 
 // The status command registers itself here, as the other commands do.
@@ -51,7 +48,7 @@ func statusCmd(args []string, env Env, configDir string) error {
 // printStatus prints the internet state, and that a relay is set when one is, then the services and the sessions. Each
 // session is one row: its route, its streams and flows, and its bytes in and out as plain decimal numbers.
 func printStatus(w io.Writer, st status.Status) error {
-	fmt.Fprintln(w, natLine(st.NAT))
+	fmt.Fprintln(w, internetLine(st.NAT))
 	if st.Relay {
 		fmt.Fprintln(w, "Relay: set")
 	}
@@ -82,18 +79,4 @@ func printStatus(w io.Writer, st status.Status) error {
 		fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d\t%d\n", s.Key, s.Route, s.Streams, s.Flows, s.BytesIn, s.BytesOut)
 	}
 	return t.Flush()
-}
-
-// natLine says whether the node is reachable from the internet and what kind of NAT it is, from the NAT state
-// its peers report.
-func natLine(n dhtrpc.NATInfo) string {
-	switch {
-	case n.Host == "":
-		return "Internet: unknown (no peer has reported our address yet)"
-	case n.Firewalled:
-		return "Internet: not reachable (no ping has reached " + n.Host + " from outside)"
-	case n.Randomized:
-		return "Internet: reachable at " + n.Host + " (NAT: random, the ports change)"
-	}
-	return "Internet: reachable at " + net.JoinHostPort(n.Host, strconv.Itoa(n.Port)) + " (NAT: consistent)"
 }
