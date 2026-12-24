@@ -33,6 +33,8 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>HoleBridgeKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)tech.loable.holebridge.tunnel</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

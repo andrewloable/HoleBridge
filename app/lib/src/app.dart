@@ -6,7 +6,7 @@ import 'dart:io' as io show Platform;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show MissingPluginException, MethodChannel;
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -40,6 +40,7 @@ import 'ui/hosts_screen.dart';
 import 'ui/qr_scanner.dart';
 import 'ui/service_tile.dart' show vpnNameOf;
 import 'ui/settings_screen.dart';
+import 'vpn/tunnel_engine.dart';
 import 'vpn/vpn_controller.dart';
 
 /// The app version (app/pubspec.yaml), the engine's package version (app/engine/package.json, the only
@@ -138,9 +139,16 @@ class HoleBridgeApp extends StatefulWidget {
 class _HoleBridgeAppState extends State<HoleBridgeApp> {
   late final AppController _controller = AppController(widget.host, widget.store);
 
-  /// VPN mode, on the channel the Android VpnService answers (app/android, VpnChannel). The switch is shown on
-  /// Android only, so other platforms never call the channel.
-  late final VpnController _vpn = VpnController(_controller, widget.store, const MethodChannel('holebridge/vpn'));
+  /// VPN mode. The switch is shown on Android and iOS only, so other platforms never call the channel.
+  late final VpnController _vpn = VpnController(
+    _controller,
+    widget.store,
+    vpnChannel,
+    tunnel: switch (widget.host) {
+      final TunnelEngineHost host => host,
+      _ => null,
+    },
+  );
   late final EngineLifecycle _lifecycle = EngineLifecycle(widget.host, _vpn, widget.platform);
 
   /// The home screen follows this. A ValueNotifier, not a rebuilt MaterialApp.home, because the navigator
@@ -231,7 +239,7 @@ class _HoleBridgeAppState extends State<HoleBridgeApp> {
       _controller.addListener(_onController);
       WidgetsBinding.instance.addObserver(_lifecycle);
       _observing = true;
-      if (widget.platform == Platform.android) {
+      if (widget.platform != Platform.desktop) {
         _onResume = AppLifecycleListener(onResume: _syncVpn);
         _syncVpn();
       }

@@ -1,13 +1,11 @@
 /*
- * holebridge_tun.c: JNI entry points for VPN mode's network stack.
+ * holebridge_tun.c: starts and stops VPN mode's network stack.
  *
- * The Kotlin side is tech.loable.holebridge.vpn.TunNative. The stack
- * (hev-socks5-tunnel, MIT, vendored under app/native/netstack/) turns the
- * packets read from the VpnService TUN fd into TCP connections and UDP flows,
- * and opens each one as a SOCKS5 request to the engine's front on 127.0.0.1.
- *
- * The caller owns the TUN fd. The stack switches it to non-blocking and never
- * closes it, so the caller closes it after holebridgeTunStop returns.
+ * Android calls it through jni/holebridge_tun_jni.c, and the iOS packet tunnel
+ * extension through Package.swift. The stack (hev-socks5-tunnel, MIT, vendored
+ * under app/native/netstack/) turns the packets read from the TUN fd into TCP
+ * connections and UDP flows, and opens each one as a SOCKS5 request to the
+ * engine's front on 127.0.0.1.
  *
  * This file never logs. Packet bytes, DNS queries and addresses stay out of
  * every log, so hev's logger is turned off in the config below.
@@ -21,13 +19,23 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <jni.h>
-
 #include "hev-main.h"
+#include "holebridge_tun.h"
 
 #define TUN_MTU_MIN 576   /* IPv4 minimum datagram size (RFC 791) */
 #define TUN_MTU_MAX 65535
 #define TUN_CONFIG_SIZE 512
+
+/*
+ * An iOS packet tunnel extension may use about 50 MB, the engine included, so
+ * each TCP session gets a smaller buffer there and the sessions are capped.
+ * ponytail: guesses until a real iPhone measures them (docs/spike-m1.md).
+ */
+#ifdef __APPLE__
+#define TUN_LIMITS "  tcp-buffer-size: 16384\n  max-session-count: 128\n"
+#else
+#define TUN_LIMITS ""
+#endif
 
 /*
  * One stack at a time. tun_lock guards tun_thread_active and tun_thread.
@@ -48,9 +56,9 @@ tun_build_config (int socks_port, int mtu)
     int n;
 
     /*
-     * No tunnel name, address or script: the fd comes from VpnService, which
-     * sets the address and routes. No mapdns: the engine answers DNS for the
-     * service names and forwards the rest. log-file null turns logging off.
+     * No tunnel name, address or script: the fd comes from the caller, and the
+     * system sets the address and routes. No mapdns: the engine answers DNS for
+     * the service names and forwards the rest. log-file null turns logging off.
      * udp 'udp' is the standard SOCKS5 UDP ASSOCIATE.
      */
     n = snprintf (tun_config, sizeof (tun_config),
@@ -58,7 +66,7 @@ tun_build_config (int socks_port, int mtu)
                   "  mtu: %d\n"
                   "misc:\n"
                   "  log-file: null\n"
-                  "  log-level: warn\n"
+                  "  log-level: warn\n" TUN_LIMITS
                   "socks5:\n"
                   "  address: 127.0.0.1\n"
                   "  port: %d\n"
@@ -77,7 +85,7 @@ tun_thread_main (void *arg)
     int tun_fd = (int)(intptr_t)arg;
 
     /* The result is not kept: hev logs nothing, and a failed start shows up
-     * as the thread ending. Kotlin sees no error code after start. */
+     * as the thread ending. The caller sees no error code after start. */
     (void)hev_socks5_tunnel_main_from_str ((const unsigned char *)tun_config,
                                            (unsigned int)tun_config_len,
                                            tun_fd);
@@ -86,20 +94,16 @@ tun_thread_main (void *arg)
     return NULL;
 }
 
-JNIEXPORT jint JNICALL
-Java_tech_loable_holebridge_vpn_TunNative_holebridgeTunStart (
-    JNIEnv *env, jclass clazz, jint tunFd, jint socksPort, jint mtu)
+int
+holebridge_tun_start (int tun_fd, int socks_port, int mtu)
 {
     int rc;
 
-    (void)env;
-    (void)clazz;
-
-    if (tunFd < 0 || socksPort < 1 || socksPort > 65535 || mtu < TUN_MTU_MIN ||
-        mtu > TUN_MTU_MAX)
+    if (tun_fd < 0 || socks_port < 1 || socks_port > 65535 ||
+        mtu < TUN_MTU_MIN || mtu > TUN_MTU_MAX)
         return -EINVAL;
 
-    if (fcntl (tunFd, F_GETFD) < 0)
+    if (fcntl (tun_fd, F_GETFD) < 0)
         return -EBADF;
 
     pthread_mutex_lock (&tun_lock);
@@ -115,14 +119,14 @@ Java_tech_loable_holebridge_vpn_TunNative_holebridgeTunStart (
         tun_thread_active = 0;
     }
 
-    if (tun_build_config (socksPort, mtu) < 0) {
+    if (tun_build_config (socks_port, mtu) < 0) {
         rc = -EINVAL;
         goto out;
     }
 
     atomic_store (&tun_thread_done, 0);
     rc = pthread_create (&tun_thread, NULL, tun_thread_main,
-                         (void *)(intptr_t)tunFd);
+                         (void *)(intptr_t)tun_fd);
     if (rc != 0) {
         rc = -rc;
         goto out;
@@ -136,13 +140,9 @@ out:
     return rc;
 }
 
-JNIEXPORT void JNICALL
-Java_tech_loable_holebridge_vpn_TunNative_holebridgeTunStop (JNIEnv *env,
-                                                                 jclass clazz)
+void
+holebridge_tun_stop (void)
 {
-    (void)env;
-    (void)clazz;
-
     pthread_mutex_lock (&tun_lock);
 
     if (tun_thread_active) {

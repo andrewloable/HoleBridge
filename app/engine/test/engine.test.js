@@ -341,7 +341,7 @@ async function withTestnet(fn) {
 
 // withHost runs fn with a testnet and a fake host that serves hostServices. Every resource is closed afterwards, also
 // when fn throws. onStream is passed to the fake host (test/helpers/fake-host.js).
-async function withHost(fn, { onStream = null, lan = false } = {}) {
+async function withHost(fn, { onStream = null, lan = false, origins = {} } = {}) {
   await withTestnet(async ({ testnet }) => {
     const echo = await createEchoServer()
     const udpEcho = createUdpEcho()
@@ -351,7 +351,7 @@ async function withHost(fn, { onStream = null, lan = false } = {}) {
         testnet,
         key: TEST_KEY,
         appKey,
-        services: hostServices(echo, udpEcho),
+        services: hostServices(echo, udpEcho).map((s) => ({ ...s, origins: origins[s.name] })),
         onStream,
         lan // false, or the handshake's LAN block (test/helpers/fake-host.js)
       })
@@ -722,6 +722,69 @@ test('vpn.start starts the front and reports its port in the vpn event, and vpn.
     const stop = await rig.request('vpn.stop', {})
     t.ok(stop.ok, 'vpn.stop replies ok')
     t.ok(await stopsListening(vpn.port), 'the front no longer listens')
+  })
+}))
+
+test('the VPN DNS answers the hostnames in a service\'s origins with its VPN address', catchThrows(async (t) => {
+  const origins = ['https://Photos.example', 'http://taken.example:8080', 'http://192.0.2.7', 'http://game.home.internal', 'bad']
+  await withEngine(async ({ rig }) => {
+    const reply = await rig.request('connect', connectBody())
+    t.ok(reply.ok, 'the connect reply is ok')
+    const start = await rig.request('vpn.start', {
+      services: [
+        { host: 'home', service: 'web', address: '198.18.0.2', port: 0 },
+        { host: 'home', service: 'game', address: '198.18.0.3', port: 0 }
+      ],
+      dnsUpstream: []
+    })
+    t.ok(start.ok, 'vpn.start replies ok')
+    const vpn = await rig.event('vpn')
+    t.is(vpn.addresses.length, 2, 'the vpn event lists the services, not the origins')
+    const client = await socksClient(vpn.port)
+    const udp = udpClient()
+    try {
+      const relay = await socksRequest(client, CMD_UDP_ASSOCIATE, '0.0.0.0', 0)
+      const ask = async (name) => {
+        udp.send(socksDatagram('198.18.0.1', 53, dnsQuery(name)), relay.bound.port)
+        const answer = (await udp.next()).msg.subarray(10)
+        return dnsHeader(answer).answers === 0 ? '' : [...answer.subarray(answer.length - 4)].join('.')
+      }
+      t.is(await ask('photos.example'), '198.18.0.2', 'an origin resolves to the address of its service')
+      t.is(await ask('taken.example'), '198.18.0.2', 'and one that two services list goes to the first')
+      t.is(await ask('game.home.internal'), '198.18.0.3', 'an origin takes no name away from a service')
+      t.is(await ask('192.0.2.7'), '', 'an address is no name')
+    } finally {
+      client.socket.destroy()
+      await udp.close()
+    }
+  }, { origins: { web: origins, game: ['http://taken.example'] } })
+}))
+
+test('vpn.start takes the services of a host that is not reached yet, and refuses those it cannot know', catchThrows(async (t) => {
+  await withEngine(async ({ rig }) => {
+    // Nobody answers for this key, so the search goes on while VPN mode starts, as it does without the app.
+    const search = rig.request('connect', { ...connectBody(), host: 'away', key: 'HJK-MNP-QRS' })
+    const start = await rig.request('vpn.start', {
+      services: [{ host: 'away', service: 'web', address: '198.18.0.2', port: 0 }],
+      dnsUpstream: []
+    })
+    t.ok(start.ok, 'vpn.start replies ok')
+    const vpn = await rig.event('vpn')
+    t.is(vpn.addresses[0].name, 'web.away.internal', 'the name is there before the host is')
+
+    const unknown = await rig.request('vpn.start', {
+      services: [{ host: 'nobody', service: 'web', address: '198.18.0.2', port: 0 }],
+      dnsUpstream: []
+    })
+    t.is(unknown.code, 'HB-USAGE', 'a host the engine was not told about is refused')
+    t.ok((await rig.request('connect', connectBody())).ok, 'the other host is reached')
+    const missing = await rig.request('vpn.start', {
+      services: [{ host: 'home', service: 'nothing', address: '198.18.0.2', port: 0 }],
+      dnsUpstream: []
+    })
+    t.is(missing.code, 'HB-UNKNOWN-SERVICE', 'and so is a service that a reached host does not have')
+    await rig.request('close', { host: 'away' })
+    await search
   })
 }))
 

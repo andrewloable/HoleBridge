@@ -438,6 +438,18 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// The requests that bring an engine that knows nothing to where this one is: a connect for every host, then vpn.start.
+  /// The iOS packet tunnel sends them when it starts without the app. Their ids are above the client's, so a late reply is
+  /// for no request of the app. They hold the keys.
+  Future<List<Uint8List>> startFrames({required List<VpnService> services, required List<String> dnsUpstream}) async {
+    final requests = [
+      if (_testBootstrap.isNotEmpty) TestnetRequest(bootstrap: _testBootstrap),
+      for (final host in await _store.hosts()) await _connectRequest(host),
+      VpnStartRequest(services: services, dnsUpstream: dnsUpstream),
+    ];
+    return [for (final (i, request) in requests.indexed) encode(request.withId(0x80000000 + i))];
+  }
+
   /// Sends vpn.stop (spec/ipc.md). Engine failures are not caught here, as in connect.
   Future<void> stopVpn() async {
     await _send(const VpnStopRequest());
@@ -614,10 +626,12 @@ class AppController extends ChangeNotifier {
     _applyConnectReply(hostId, await _sendConnect(host));
   }
 
-  /// Builds the connect request for [host] from the store as it is now (the application key it was saved
-  /// with, its saved LAN addresses, port and discovery port, its remembered ports, and the bind) and sends it.
-  /// connect and reconnect both send through here, so a setting the request gains later reaches both.
-  Future<IpcReply> _sendConnect(Host host) async {
+  /// Sends the connect request for [host]. connect and reconnect both send through here.
+  Future<IpcReply> _sendConnect(Host host) async => _send(await _connectRequest(host), timeout: _connectTimeout);
+
+  /// Builds the connect request for [host] from the store as it is now: the application key it was saved
+  /// with, its saved LAN addresses, port and discovery port, its remembered ports, and the bind.
+  Future<ConnectRequest> _connectRequest(Host host) async {
     final appKeys = await _store.appKeys();
     final addresses = await _store.lanAddresses(host.id);
     final lanPort = await _store.lanPort(host.id);
@@ -626,20 +640,17 @@ class AppController extends ChangeNotifier {
     final shared = await _store.shared(host.id);
     final identity = await _store.identity(host.id);
     final pin = await _store.keyPin(host.id);
-    return _send(
-      ConnectRequest(
-        host: host.name,
-        key: host.key,
-        appKey: appKeys[host.appKeyIndex],
-        lan: LanAddresses(addresses: addresses, port: lanPort, discoveryPort: discoveryPort),
-        ports: [
-          for (final entry in ports.entries) PortBinding(service: entry.key, port: entry.value),
-        ],
-        bind: shared ? _allInterfaces : _loopback,
-        identity: identity,
-        pin: pin,
-      ),
-      timeout: _connectTimeout,
+    return ConnectRequest(
+      host: host.name,
+      key: host.key,
+      appKey: appKeys[host.appKeyIndex],
+      lan: LanAddresses(addresses: addresses, port: lanPort, discoveryPort: discoveryPort),
+      ports: [
+        for (final entry in ports.entries) PortBinding(service: entry.key, port: entry.value),
+      ],
+      bind: shared ? _allInterfaces : _loopback,
+      identity: identity,
+      pin: pin,
     );
   }
 

@@ -190,6 +190,13 @@ opens a stream or sends a PIN. The signature covers the handshake hash, so it ca
 - The identity is the same for every key of the host, so two people with different keys can tell that they use the
   same server. It is no secret, and it is not logged.
 
+### What a host can do in VPN mode
+
+A phone or TV in VPN mode takes names from the hosts it has. The hostnames a host lists in `origins` lead to that host
+for every app on the device, even one that belongs to somebody else's site. HTTPS still protects such a site: the host
+has no valid certificate for it, so browsers and apps refuse the connection. Plain HTTP has no such protection. Add only
+hosts of people you trust, and turn VPN mode off to rule it out.
+
 ## The PIN of a key
 
 An optional second secret for a key ([decisions](decisions.md) D46, [design](designs/pin.md)). The QR code and the link

@@ -8,15 +8,39 @@
 
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
+		15BD14738A2F04E6B1A7F8E8 /* TunnelStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25CAF84AF51BAA14EC050C69 /* TunnelStart.swift */; };
+		27A6BAA38ECE5260C37D4847 /* EngineWorklet.m in Sources */ = {isa = PBXBuildFile; fileRef = C5CFDE14F7C4A6B957213542 /* EngineWorklet.m */; };
+		3093A9FC3634D0154E600977 /* StackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CCC26662838BD4958D741A0 /* StackTests.swift */; };
+		3156AC67F1E4DD6B87C7DBD0 /* VpnBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7458286B9E287881451C6FD8 /* VpnBridge.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		43E18F51307331AA50F0B836 /* TunnelStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25CAF84AF51BAA14EC050C69 /* TunnelStart.swift */; };
+		4911A6740D8516801D594D23 /* TunnelSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4EEEF4076674D7A268A951E /* TunnelSettingsTests.swift */; };
+		4AE874BD7C3A898508654ECD /* DnsForwarder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D87CF69687239AFEBE1C49 /* DnsForwarder.swift */; };
+		524108FF806289F4A1527854 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55784DD90AE2A53DB7A6C2A7 /* PacketTunnelProvider.swift */; };
+		5641ED5E18B00AECE38E87AF /* DnsForwarder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D87CF69687239AFEBE1C49 /* DnsForwarder.swift */; };
+		63895730A2F039C6655F5F03 /* SystemResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = 71B6B7E3644FF822FDB13C16 /* SystemResolver.m */; };
+		673ADF6F2E3FC9549582FBDE /* EngineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 957BEB3E28D7C8FED158C348 /* EngineLink.swift */; };
+		6B9A8F093BA6F30D242D9255 /* Stack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD99AE27A47D1D61993B329B /* Stack.swift */; };
+		6F79BD18223A460C83F5089C /* EngineWorklet.m in Sources */ = {isa = PBXBuildFile; fileRef = C5CFDE14F7C4A6B957213542 /* EngineWorklet.m */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
+		8A4F90237535F42A81448F11 /* HoleBridgeTun in Frameworks */ = {isa = PBXBuildFile; productRef = 8A20EE3008027A4C09F31D78 /* HoleBridgeTun */; };
+		93CDB1F344034D49FAF68F0D /* ipc.json in Resources */ = {isa = PBXBuildFile; fileRef = 06680E36EA4D956901721A9B /* ipc.json */; };
+		958CB1ED629139A23F1F77E8 /* Stack.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD99AE27A47D1D61993B329B /* Stack.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		9F379CEB5D4C0E2D9881FA72 /* TunnelSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D284247691A314438B226171 /* TunnelSettings.swift */; };
+		ADB076EF6F4C8CBB97723A39 /* SystemResolver.m in Sources */ = {isa = PBXBuildFile; fileRef = 71B6B7E3644FF822FDB13C16 /* SystemResolver.m */; };
+		BA2BC9128969732B40EF0847 /* EngineLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF6C2CAF80558C05E79656A /* EngineLinkTests.swift */; };
+		C21B5C318C0D5F2597E67B5A /* TunnelSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D284247691A314438B226171 /* TunnelSettings.swift */; };
 		D1E7A0030000000000000001 /* QrScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1E7A0020000000000000001 /* QrScanner.swift */; };
+		D4CBF0AF87B89B8DB3CD4856 /* TunnelStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25CAF84AF51BAA14EC050C69 /* TunnelStart.swift */; };
+		E64F94EC929B77AE913A1DA9 /* HoleBridgeTun in Frameworks */ = {isa = PBXBuildFile; productRef = 44BDCDCF055B190BEEE97B96 /* HoleBridgeTun */; };
+		EF4A4313275DCA502280D02B /* EngineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 957BEB3E28D7C8FED158C348 /* EngineLink.swift */; };
+		FB8AF32B84A66405BBF57F2D /* PacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB30E91DC0B7EB2F472737EA /* PacketTunnel.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +50,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		792292915CFFAB5CA941E79E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
+			remoteInfo = Runner;
+		};
+		A60F0BD1222300DDA2DC18A3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7CBCE6B8412730188A2E3FE3;
+			remoteInfo = PacketTunnel;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -40,19 +78,42 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E6E3A13CED1BB6533839B9A1 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				FB8AF32B84A66405BBF57F2D /* PacketTunnel.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		01F1AA2C88C1D01E39E4CDFD /* PacketTunnel-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "PacketTunnel-Bridging-Header.h"; sourceTree = "<group>"; };
+		06680E36EA4D956901721A9B /* ipc.json */ = {isa = PBXFileReference; includeInIndex = 1; name = ipc.json; path = ../../../spec/vectors/ipc.json; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
+		25CAF84AF51BAA14EC050C69 /* TunnelStart.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TunnelStart.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		4E842891C79C0E12AC164BF4 /* PacketTunnelTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PacketTunnelTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		55784DD90AE2A53DB7A6C2A7 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		580DEEB2D3AC35B6C5977AF9 /* EngineWorklet.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = EngineWorklet.h; sourceTree = "<group>"; };
+		5CCC26662838BD4958D741A0 /* StackTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StackTests.swift; sourceTree = "<group>"; };
+		71B6B7E3644FF822FDB13C16 /* SystemResolver.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = SystemResolver.m; sourceTree = "<group>"; };
+		7458286B9E287881451C6FD8 /* VpnBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = VpnBridge.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		89E738671B2629920B7781E0 /* PacketTunnel.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = PacketTunnel.entitlements; sourceTree = "<group>"; };
+		8BF6C2CAF80558C05E79656A /* EngineLinkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EngineLinkTests.swift; sourceTree = "<group>"; };
+		957BEB3E28D7C8FED158C348 /* EngineLink.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EngineLink.swift; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -60,15 +121,39 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B4EEEF4076674D7A268A951E /* TunnelSettingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TunnelSettingsTests.swift; sourceTree = "<group>"; };
+		BB30E91DC0B7EB2F472737EA /* PacketTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C5CFDE14F7C4A6B957213542 /* EngineWorklet.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = EngineWorklet.m; sourceTree = "<group>"; };
 		D1E7A0020000000000000001 /* QrScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScanner.swift; sourceTree = "<group>"; };
+		D284247691A314438B226171 /* TunnelSettings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TunnelSettings.swift; sourceTree = "<group>"; };
+		D4D87CF69687239AFEBE1C49 /* DnsForwarder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DnsForwarder.swift; sourceTree = "<group>"; };
+		DD99AE27A47D1D61993B329B /* Stack.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Stack.swift; sourceTree = "<group>"; };
+		F4115E03AD1F42A7C272D1C8 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F69C5B22796384DB931DC41F /* SystemResolver.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = SystemResolver.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		1CD68F2527FDE066E214F883 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8A4F90237535F42A81448F11 /* HoleBridgeTun in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		97C146EB1CF9000F007C117D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2C90CFB3EDAEB0A4771D4A7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E64F94EC929B77AE913A1DA9 /* HoleBridgeTun in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -81,6 +166,47 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 			);
 			path = RunnerTests;
+			sourceTree = "<group>";
+		};
+		41D5FD66316CFAD10F11C773 /* PacketTunnel */ = {
+			isa = PBXGroup;
+			children = (
+				D284247691A314438B226171 /* TunnelSettings.swift */,
+				DD99AE27A47D1D61993B329B /* Stack.swift */,
+				D4D87CF69687239AFEBE1C49 /* DnsForwarder.swift */,
+				957BEB3E28D7C8FED158C348 /* EngineLink.swift */,
+				C5CFDE14F7C4A6B957213542 /* EngineWorklet.m */,
+				71B6B7E3644FF822FDB13C16 /* SystemResolver.m */,
+				55784DD90AE2A53DB7A6C2A7 /* PacketTunnelProvider.swift */,
+				580DEEB2D3AC35B6C5977AF9 /* EngineWorklet.h */,
+				F69C5B22796384DB931DC41F /* SystemResolver.h */,
+				01F1AA2C88C1D01E39E4CDFD /* PacketTunnel-Bridging-Header.h */,
+				F4115E03AD1F42A7C272D1C8 /* Info.plist */,
+				89E738671B2629920B7781E0 /* PacketTunnel.entitlements */,
+			);
+			name = PacketTunnel;
+			path = PacketTunnel;
+			sourceTree = "<group>";
+		};
+		4385C89FC75794BC9E80EDF4 /* PacketTunnelTests */ = {
+			isa = PBXGroup;
+			children = (
+				B4EEEF4076674D7A268A951E /* TunnelSettingsTests.swift */,
+				06680E36EA4D956901721A9B /* ipc.json */,
+				5CCC26662838BD4958D741A0 /* StackTests.swift */,
+				8BF6C2CAF80558C05E79656A /* EngineLinkTests.swift */,
+			);
+			name = PacketTunnelTests;
+			path = PacketTunnelTests;
+			sourceTree = "<group>";
+		};
+		877E8A3719E1E6CEFA0C2054 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				25CAF84AF51BAA14EC050C69 /* TunnelStart.swift */,
+			);
+			name = Shared;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 		9740EEB11CF90186004384FC /* Flutter */ = {
@@ -102,6 +228,9 @@
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
+				41D5FD66316CFAD10F11C773 /* PacketTunnel */,
+				877E8A3719E1E6CEFA0C2054 /* Shared */,
+				4385C89FC75794BC9E80EDF4 /* PacketTunnelTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -110,6 +239,8 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				BB30E91DC0B7EB2F472737EA /* PacketTunnel.appex */,
+				4E842891C79C0E12AC164BF4 /* PacketTunnelTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -127,6 +258,7 @@
 				D1E7A0020000000000000001 /* QrScanner.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				7458286B9E287881451C6FD8 /* VpnBridge.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -134,6 +266,27 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		31AF48E00F3EFCB13355440B /* PacketTunnelTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4CC66B52F8A361C0E791B6CB /* Build configuration list for PBXNativeTarget "PacketTunnelTests" */;
+			buildPhases = (
+				B229D1D05692EE995C194E62 /* Sources */,
+				C2C90CFB3EDAEB0A4771D4A7 /* Frameworks */,
+				B0EAFE5008274367898E5649 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CBE7481D9C5955E046425E55 /* PBXTargetDependency */,
+			);
+			name = PacketTunnelTests;
+			packageProductDependencies = (
+				44BDCDCF055B190BEEE97B96 /* HoleBridgeTun */,
+			);
+			productName = PacketTunnelTests;
+			productReference = 4E842891C79C0E12AC164BF4 /* PacketTunnelTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		331C8080294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */;
@@ -151,6 +304,26 @@
 			productReference = 331C8081294A63A400263BE5 /* RunnerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		7CBCE6B8412730188A2E3FE3 /* PacketTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6087A7EFE11F1B095D177A66 /* Build configuration list for PBXNativeTarget "PacketTunnel" */;
+			buildPhases = (
+				F1C85D0681254AD3CF2F7748 /* Sources */,
+				1CD68F2527FDE066E214F883 /* Frameworks */,
+				552DE9260065B7FC3EEEF40B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PacketTunnel;
+			packageProductDependencies = (
+				8A20EE3008027A4C09F31D78 /* HoleBridgeTun */,
+			);
+			productName = PacketTunnel;
+			productReference = BB30E91DC0B7EB2F472737EA /* PacketTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		97C146ED1CF9000F007C117D /* Runner */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
@@ -160,12 +333,14 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				E6E3A13CED1BB6533839B9A1 /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				D1E7A0010000000000000001 /* Embed engine addons */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				FE5C906C694102971EBAEBE1 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -185,6 +360,10 @@
 				LastUpgradeCheck = 1510;
 				ORGANIZATIONNAME = "";
 				TargetAttributes = {
+					31AF48E00F3EFCB13355440B = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 97C146ED1CF9000F007C117D;
+					};
 					331C8080294A63A400263BE5 = {
 						CreatedOnToolsVersion = 14.0;
 						TestTargetID = 97C146ED1CF9000F007C117D;
@@ -205,7 +384,8 @@
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
-				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
+				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
+				0275CD8344EFA355CD2D44D7 /* XCLocalSwiftPackageReference "native" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -213,12 +393,21 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				7CBCE6B8412730188A2E3FE3 /* PacketTunnel */,
+				31AF48E00F3EFCB13355440B /* PacketTunnelTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		331C807F294A63A400263BE5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		552DE9260065B7FC3EEEF40B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -233,6 +422,14 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B0EAFE5008274367898E5649 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				93CDB1F344034D49FAF68F0D /* ipc.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -304,6 +501,40 @@
 				D1E7A0030000000000000001 /* QrScanner.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				D4CBF0AF87B89B8DB3CD4856 /* TunnelStart.swift in Sources */,
+				3156AC67F1E4DD6B87C7DBD0 /* VpnBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B229D1D05692EE995C194E62 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F379CEB5D4C0E2D9881FA72 /* TunnelSettings.swift in Sources */,
+				6B9A8F093BA6F30D242D9255 /* Stack.swift in Sources */,
+				4AE874BD7C3A898508654ECD /* DnsForwarder.swift in Sources */,
+				673ADF6F2E3FC9549582FBDE /* EngineLink.swift in Sources */,
+				6F79BD18223A460C83F5089C /* EngineWorklet.m in Sources */,
+				ADB076EF6F4C8CBB97723A39 /* SystemResolver.m in Sources */,
+				43E18F51307331AA50F0B836 /* TunnelStart.swift in Sources */,
+				4911A6740D8516801D594D23 /* TunnelSettingsTests.swift in Sources */,
+				3093A9FC3634D0154E600977 /* StackTests.swift in Sources */,
+				BA2BC9128969732B40EF0847 /* EngineLinkTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F1C85D0681254AD3CF2F7748 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C21B5C318C0D5F2597E67B5A /* TunnelSettings.swift in Sources */,
+				958CB1ED629139A23F1F77E8 /* Stack.swift in Sources */,
+				5641ED5E18B00AECE38E87AF /* DnsForwarder.swift in Sources */,
+				EF4A4313275DCA502280D02B /* EngineLink.swift in Sources */,
+				27A6BAA38ECE5260C37D4847 /* EngineWorklet.m in Sources */,
+				63895730A2F039C6655F5F03 /* SystemResolver.m in Sources */,
+				524108FF806289F4A1527854 /* PacketTunnelProvider.swift in Sources */,
+				15BD14738A2F04E6B1A7F8E8 /* TunnelStart.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -314,6 +545,18 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		CBE7481D9C5955E046425E55 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Runner;
+			target = 97C146ED1CF9000F007C117D /* Runner */;
+			targetProxy = 792292915CFFAB5CA941E79E /* PBXContainerItemProxy */;
+		};
+		FE5C906C694102971EBAEBE1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = PacketTunnel;
+			target = 7CBCE6B8412730188A2E3FE3 /* PacketTunnel */;
+			targetProxy = A60F0BD1222300DDA2DC18A3 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -337,6 +580,35 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		1EAC3DD0776F5572B678CC1F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		249021D3217E4FDB00AE95B9 /* Profile */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -456,6 +728,57 @@
 				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+			};
+			name = Profile;
+		};
+		52F6EC5F61050A4251A07AB6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5547650A27AE42F16A2BF166 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				GENERATE_INFOPLIST_FILE = YES;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnelTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
 			};
 			name = Profile;
@@ -620,6 +943,79 @@
 			};
 			name = Release;
 		};
+		C4684606C87B7E41B6FADF10 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnel;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
+		EBF3303807418E5E5EBBCF81 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				GENERATE_INFOPLIST_FILE = YES;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnelTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+			};
+			name = Debug;
+		};
+		F18FA7C6E3F9E1C96EFB2661 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = XK3D4W65E7;
+				GENERATE_INFOPLIST_FILE = YES;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lresolv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tech.loable.holebridge.PacketTunnelTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "PacketTunnel/PacketTunnel-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -629,6 +1025,26 @@
 				331C8088294A63A400263BE5 /* Debug */,
 				331C8089294A63A400263BE5 /* Release */,
 				331C808A294A63A400263BE5 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4CC66B52F8A361C0E791B6CB /* Build configuration list for PBXNativeTarget "PacketTunnelTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F18FA7C6E3F9E1C96EFB2661 /* Release */,
+				EBF3303807418E5E5EBBCF81 /* Debug */,
+				5547650A27AE42F16A2BF166 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6087A7EFE11F1B095D177A66 /* Build configuration list for PBXNativeTarget "PacketTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52F6EC5F61050A4251A07AB6 /* Release */,
+				1EAC3DD0776F5572B678CC1F /* Debug */,
+				C4684606C87B7E41B6FADF10 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -656,16 +1072,28 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
+		0275CD8344EFA355CD2D44D7 /* XCLocalSwiftPackageReference "native" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../native;
+		};
+		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage;
 		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		44BDCDCF055B190BEEE97B96 /* HoleBridgeTun */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HoleBridgeTun;
+		};
 		78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;
+		};
+		8A20EE3008027A4C09F31D78 /* HoleBridgeTun */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = HoleBridgeTun;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

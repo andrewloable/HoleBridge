@@ -13,7 +13,7 @@
 #                                 libraries statically linked into those binaries
 #   app/engine/node_modules/      LICENSE and NOTICE of every non-dev package in
 #                                 app/engine/package-lock.json
-#   app/native/netstack/          LICENSE files of the Android VPN network stack (libholebridge_tun.so)
+#   app/native/netstack/          LICENSE files of the VPN mode network stack (Android and iOS)
 #   packaging/licenses/           the noise-curve-ed text, for the one engine package whose npm
 #                                 tarball ships no license file
 #
@@ -159,7 +159,7 @@ while read -r key name version; do
   fi
 done < "$list"
 
-# 3. The Android VPN network stack: every LICENSE file under app/native/netstack, by name.
+# 3. The VPN mode network stack: every LICENSE file under app/native/netstack, by name.
 netstack="$repo_dir/app/native/netstack"
 for f in LICENSE src/core/LICENSE third-part/lwip/LICENSE third-part/hev-task-system/LICENSE \
   third-part/yaml/License third-part/yaml/LICENSE-libyaml; do

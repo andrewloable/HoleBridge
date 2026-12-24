@@ -365,6 +365,19 @@ void main() {
       expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(2), reason: 'VPN mode is off');
     });
 
+    test('other origins of the same services re-send vpn.start', () async {
+      final world = await _World.create();
+      await world.twoHosts();
+      await world.vpn().enable();
+      for (final origins in const [['https://photos.example'], ['https://photos.example']]) {
+        await world.services('Living Room', [ServiceEntry(name: 'jellyfin', kind: 3, origins: origins)], const [
+          PortBinding(service: 'jellyfin', port: 18096),
+        ]);
+        await pumpEventQueue();
+        expect(world.engine.requestsOf<VpnStartRequest>(), hasLength(2));
+      }
+    });
+
     test('a host that is not up yet is left out and connected, and joins when it reports its services', () async {
       final world = await _World.create(officeCached: true);
       const jellyfin = [ServiceEntry(name: 'jellyfin', kind: 3)];

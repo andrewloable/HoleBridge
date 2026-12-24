@@ -6,5 +6,15 @@
 	<array>
 		<string>applinks:holebridge.loable.tech</string>
 	</array>
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>packet-tunnel-provider</string>
+	</array>
+	<!-- The first group is the default one, so it stays the app's own. The second is shared with PacketTunnel only. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)tech.loable.holebridge</string>
+		<string>$(AppIdentifierPrefix)tech.loable.holebridge.tunnel</string>
+	</array>
 </dict>
 </plist>

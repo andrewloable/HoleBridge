@@ -44,7 +44,7 @@ const { createDht } = require('./relay.js')
 const handoff = require('./handoff.js')
 const { findHost, createStop } = require('./lan-probe.js')
 const { VpnFront } = require('./vpn-front.js')
-const { VpnDns } = require('./vpn-dns.js')
+const { VpnDns, hostnameOf } = require('./vpn-dns.js')
 const { HeldDatagrams } = require('./hold.js')
 
 // The wire numbers of spec/ipc.md mapped to the names the modules use: a service kind to 'tcp' or 'udp' (lib/listeners.js,
@@ -350,6 +350,7 @@ function createEngine({
       slots: new Map(), // UDP port -> slot (portSocket): a port stays bound for the life of the host
       udpPorts: {}, // service -> the UDP port bound for it
       services: [], // names of the host's services, from its last session
+      origins: new Map(), // service -> the origins the host listed for it, from its last session
       streams: 0, // open streams on the host
       bytes: { in: 0, out: 0 }, // payload of the UDP flows and of the streams that ended, since the session came up (bytesOf)
       live: new Map(), // open stream -> { in, out }: its received and sent counts when the session came up or it opened
@@ -476,6 +477,7 @@ function createEngine({
       origins: ipc.wireOrigins(origins)
     }))
     h.services = wire.map((s) => s.name)
+    h.origins = new Map(wire.map((s) => [s.name, s.origins]))
     const tcp = await h.listeners.set(listed, h.remembered)
     if (h.closed) throw usage('the host was closed')
     if (fresh || h.udp === null) {
@@ -649,9 +651,10 @@ function createEngine({
     return handle
   }
 
-  // planVpn checks a vpn.start request. It returns the front's address map, the names its DNS answers, and the addresses
-  // the vpn event carries. A host that is not connected, a service the host does not share, an address outside the VPN
-  // range, or a name or address given twice fails with HB-USAGE or HB-UNKNOWN-SERVICE.
+  // planVpn checks a vpn.start request. It returns the front's address map, the names its DNS answers (each service's
+  // own, and the hostnames of its origins), and the addresses the vpn event carries. A host without a connect, a service
+  // that a reached host does not share, an address outside the VPN range, or a name or address given twice fails with
+  // HB-USAGE or HB-UNKNOWN-SERVICE.
   function planVpn(services, dnsUpstream) {
     for (const address of dnsUpstream) {
       const [, ip, port = '53'] = /^([\d.]+)(?::([1-9]\d{0,4}))?$/.exec(address) || []
@@ -667,7 +670,8 @@ function createEngine({
       }
       const h = need(s.host)
       if (hostLabel(s.host) === '') throw usage('the host name has no letters or digits')
-      if (!h.services.includes(s.service)) throw hbError('HB-UNKNOWN-SERVICE', 'the host has no service with this name')
+      // The services of a host that was never reached are the app's from before: the host refuses one it no longer has.
+      if (h.bound !== null && !h.services.includes(s.service)) throw hbError('HB-UNKNOWN-SERVICE', 'the host has no service with this name')
       const name = vpnName(s.service, s.host)
       if (byAddress[s.address] !== undefined || names[name] !== undefined) {
         throw usage('a VPN address or name is given twice')
@@ -675,6 +679,13 @@ function createEngine({
       byAddress[s.address] = { host: s.host, service: s.service }
       names[name] = s.address
       list.push({ host: s.host, service: s.service, address: s.address, name })
+    }
+    // A service's own name comes before an origin, and the first service that lists a hostname keeps it.
+    for (const s of services) {
+      for (const origin of need(s.host).origins.get(s.service) ?? []) {
+        const hostname = hostnameOf(origin)
+        if (hostname !== '' && !isIPv4(hostname) && !Object.hasOwn(names, hostname)) names[hostname] = s.address
+      }
     }
     return { byAddress, names, list }
   }

@@ -191,4 +191,4 @@ class VpnDns {
   }
 }
 
-module.exports = { allocate, VpnDns }
+module.exports = { allocate, hostnameOf, VpnDns }

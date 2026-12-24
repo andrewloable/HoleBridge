@@ -3,8 +3,8 @@
 # Built by app/android/app/build.gradle.kts (externalNativeBuild, CMake 3.22.1)
 # for arm64-v8a, armeabi-v7a and x86_64. The vendored hev-socks5-tunnel stack
 # (netstack/, MIT, see netstack/VERSION) is built as four static libraries, the
-# same split as hev's own Android.mk, and linked with the JNI glue in
-# jni/holebridge_tun.c into one shared library. The split matters: hev-socks5-core
+# same split as hev's own Android.mk, and linked with tun/holebridge_tun.c and its
+# JNI glue in jni/ into one shared library. The split matters: hev-socks5-core
 # and hev-task-system each carry their own rbtree and list code, which only
 # links when they are separate archives. The defines below are the ones hev's
 # Android.mk and configs.mk pass, and are not changed here.
@@ -19,7 +19,7 @@ set(NETSTACK ${CMAKE_CURRENT_SOURCE_DIR}/netstack)
 file(GLOB_RECURSE HEV_TUNNEL_C CONFIGURE_DEPENDS ${NETSTACK}/src/*.c)
 list(FILTER HEV_TUNNEL_C INCLUDE REGEX "\\.c$")
 # hev-jni.c holds hev's own JNI names for hev.htproxy.TProxyService. HoleBridge
-# uses jni/holebridge_tun.c instead, so it is left out.
+# uses jni/holebridge_tun_jni.c instead, so it is left out.
 list(FILTER HEV_TUNNEL_C EXCLUDE REGEX "/src/hev-jni\\.c$")
 
 file(GLOB_RECURSE HEV_TASK_C CONFIGURE_DEPENDS ${NETSTACK}/third-part/hev-task-system/src/*.c)
@@ -83,9 +83,13 @@ target_compile_definitions(hev_socks5_tunnel PRIVATE
     FD_SET_DEFINED
     SOCKLEN_T_DEFINED)
 
-# The JNI glue and the shared library the app loads.
-add_library(holebridge_tun SHARED ${CMAKE_CURRENT_SOURCE_DIR}/jni/holebridge_tun.c)
-target_include_directories(holebridge_tun PRIVATE ${NETSTACK}/src)
+# The shared library the app loads.
+add_library(holebridge_tun SHARED
+    ${CMAKE_CURRENT_SOURCE_DIR}/tun/holebridge_tun.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/jni/holebridge_tun_jni.c)
+target_include_directories(holebridge_tun PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tun/include
+    ${NETSTACK}/src)
 target_link_libraries(holebridge_tun PRIVATE hev_socks5_tunnel hev_yaml hev_lwip hev_task_system)
 
 foreach(tgt hev_task_system hev_lwip hev_yaml hev_socks5_tunnel holebridge_tun)

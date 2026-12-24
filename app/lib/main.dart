@@ -15,11 +15,13 @@ import 'src/engine/lifecycle.dart';
 import 'src/store/host_store.dart';
 import 'src/store/secure_backend.dart';
 import 'src/tv/tv_detect.dart';
+import 'src/vpn/tunnel_engine.dart';
+import 'src/vpn/vpn_controller.dart' show vpnChannel;
 
 void main() {
   // AppLinks talks to the platform before runApp, which needs the binding.
   WidgetsFlutterBinding.ensureInitialized();
-  final host = EngineHost();
+  final host = io.Platform.isIOS ? TunnelEngineHost(EngineHost(), vpnChannel) : EngineHost();
   final platform = _runningPlatform();
   runApp(
     HoleBridgeApp(

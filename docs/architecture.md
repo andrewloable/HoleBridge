@@ -791,12 +791,12 @@ tunnel to one host's named services, not a mesh.
 - **Names.** Each service gets one address in the range and the name `<service>.<host>.internal`
   (`.internal` is reserved for private use). `<host>` is the host's name in the app, lowercased
   with dashes, and editable. Hostnames a host owner listed in `origins` resolve to the service's
-  address too. Any port on a service's address reaches that service's target. A service keeps its
+  address too; when two services list the same one, the first keeps it. Any port on a service's address reaches that service's target. A service keeps its
   address each time VPN mode turns on; a new service gets the lowest free one from 198.18.0.2 up
   (198.18.0.1 is the DNS address).
 - **Changes while it runs.** A new or removed service, or a host reached later, takes effect at once, and open
   connections go on. The app can be closed: VPN mode and the engine run in the VPN's process, and the app takes them
-  over when it is opened again. When Android ends the VPN, because the user turned it off in the system's settings or
+  over when it is opened again. When the system ends the VPN, because the user turned it off in the system's settings or
   another VPN app took its place, the app shows VPN mode off the next time it is in front.
 - **Several hosts.** VPN mode connects every host the app has. A host's names work from the moment the app has
   reached it once since the engine started, so a host that is off does not hold up the others.
@@ -817,11 +817,18 @@ tunnel to one host's named services, not a mesh.
 - **Android.** `VpnService` runs in the app's process as its foreground service. Turning VPN mode
   on asks for the system's one-time VPN approval; if the user declines, VPN mode stays off and
   Settings says approval is needed.
-- **iOS (M5).** A packet tunnel extension written in Swift runs the stack and the engine on Bare
-  Kit directly (D34), within the extension's memory limit (about 50 MB; M1 measures the fit). Keys
-  reach it through a keychain group shared with the app. While VPN mode is on, only the extension
-  holds sessions, and the Flutter app shows its status through the system's app-to-extension
-  messages.
+- **iOS (M5).** A packet tunnel extension written in Swift (`app/ios/PacketTunnel/`) runs the stack and the engine on
+  Bare Kit directly (D34). The code is there, but it has not run on an iPhone yet: whether it fits the extension's
+  memory limit (about 50 MB) is open, and the iOS app is not part of the first release.
+  - *One engine at a time.* Turning VPN mode on stops the app's own engine and starts the extension, whose engine binds
+    the same local ports. The app then sends its [IPC frames](../spec/ipc.md) to that engine, inside the messages iOS
+    passes from an app to its extension (`EngineLink.swift`, `tunnel_engine.dart`). Turning it off goes the other way.
+  - *It starts without the app,* also from the switch in iOS's own settings. On each change of a host or a service the
+    app saves the engine requests to start from, which hold the keys, and the hostnames in the services' `origins`, in
+    a keychain item that only the two share (`TunnelStart.swift`). So a host's names also work before the extension has
+    reached it. The item is readable from the first unlock of the phone on, and does not leave the device.
+  - *DNS.* The engine forwards the other queries to a small forwarder in the extension, on UDP port 45353 of 127.0.0.1,
+    which asks iOS's own resolver. iOS sends the tunnel only the queries for `.internal` and for those hostnames.
 - **In other apps.** **Copy address** copies the name (`ssh.living-room.internal`). In another app,
   such as the phone's own browser, each web service then has its own origin. A service opened by a
   hostname in its `origins` also presents its real certificate, and name-based virtual hosts and
@@ -830,7 +837,8 @@ tunnel to one host's named services, not a mesh.
   itself, so that the engine's own traffic does not loop into the tunnel. The names do not resolve
   inside the app, so **Open** in the [in-app browser](#the-in-app-browser) uses the service's
   127.0.0.1 listener, with VPN mode on as well as off. On a device with no usable WebView, **Open**
-  hands the name to the system browser.
+  hands the name to the system browser. On iOS the in-app browser uses the 127.0.0.1 listeners too, which the
+  extension's engine then holds.
 - **Costs.** It takes the device's one VPN slot: another VPN app, WARP included, cannot run at the
   same time. The VPN icon shows, and the user approves it once. Google Play needs a `VpnService`
   declaration (decisions Q9), and Apple publishes VPN apps only from developers enrolled as an

@@ -96,7 +96,8 @@ Every request gets one reply, type 0, with the request's id. Only the connect re
 - `vpn.start`: `port` is the service's local listener port, kept for the engine's bookkeeping; the front routes
   by address, not by this port (point 7). `address` is the service's VPN address, in the range 198.18.0.0/16
   ([architecture](../docs/architecture.md#vpn-mode-android-and-ios)). `dnsUpstream` is in point 7. A `vpn.start` while
-  the front runs gives it the new services: its port and the open connections through it stay.
+  the front runs gives it the new services: its port and the open connections through it stay. Each host must have had
+  its `connect`, but need not be reached: a connection to one of its services starts or waits for its session.
 - `testnet` points the engine at a local test DHT instead of the public one, for the app's end-to-end tests.
   `bootstrap` is 1 to 16 nodes, each an IPv4 `host:port`. The engine takes it only before it has made its DHT
   (a `connect`, `relay` or handoff request makes it); after that, and for a bad list, it replies `ok` false with
@@ -190,8 +191,8 @@ the docs where they say anything, and where they are silent, take the minimal op
    127.0.0.1 and the port of the front's UDP relay, which the stack sends its datagrams to.
    The front routes by destination address. CONNECT to a service's address, on any port, opens a stream to that
    service. UDP to a service's address uses that service's flow. UDP to 198.18.0.1:53 is DNS, so the DNS queries
-   arrive through UDP ASSOCIATE. The front answers a service name with its address, and forwards other queries to
-   the `dnsUpstream` servers, asking each in turn. An empty list forwards nothing, so other names get SERVFAIL, as
+   arrive through UDP ASSOCIATE. The front answers a service name, and the hostname of each origin the host lists
+   for a service, with the service's address, and forwards other queries to the `dnsUpstream` servers, asking each in turn. An empty list forwards nothing, so other names get SERVFAIL, as
    they do when no upstream answers. 198.18.0.1 is never given to a service. An address no service has is refused
    with the SOCKS reply "connection not allowed" (REP 0x02), an address type other than IPv4 with "address type not
    supported" (0x08), and a command other than CONNECT and UDP ASSOCIATE with "command not supported" (0x07).

@@ -338,28 +338,20 @@ void main() {
     );
 
     testWidgets(
-      'the VPN mode switch is visible on Android and hidden on desktop (platform override)',
+      'the VPN mode switch is visible on Android and iOS and hidden on desktop (platform override)',
       (tester) async {
         final h = await _started();
 
         // The override is cleared in a finally block, not in addTearDown: the framework checks that no
         // debug variable is left set before the tear-down callbacks run.
         try {
-          debugDefaultTargetPlatformOverride = TargetPlatform.android;
-          await _pumpSettings(tester, h);
-          expect(find.byKey(vpnModeSwitchKey), findsOneWidget, reason: 'Android shows VPN mode');
-
-          // Every other platform hides it: desktop, and iOS until M5. The screen is built again each
-          // time, so the platform is read again.
-          for (final platform in TargetPlatform.values.where((p) => p != TargetPlatform.android)) {
+          // The screen is built again each time, so the platform is read again.
+          for (final platform in TargetPlatform.values) {
             debugDefaultTargetPlatformOverride = platform;
             await tester.pumpWidget(const SizedBox.shrink());
             await _pumpSettings(tester, h);
-            expect(
-              find.byKey(vpnModeSwitchKey),
-              findsNothing,
-              reason: '${platform.name} hides VPN mode',
-            );
+            final shown = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+            expect(find.byKey(vpnModeSwitchKey), shown ? findsOneWidget : findsNothing, reason: platform.name);
           }
         } finally {
           debugDefaultTargetPlatformOverride = null;

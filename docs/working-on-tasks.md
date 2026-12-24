@@ -77,7 +77,7 @@ not test-driven.
 | `internal/` | host and relay: `keys/`, `protocol/`, `mux/`, `config/`, `host/`, `lan/`, `udpflow/`, `kinds/`, `relay/`, `cli/`, `qr/`, `log/`, `errs/`, `status/`, `testvec/` | Go |
 | `app/` | the Flutter app (`lib/`, `test/`, `integration_test/`, `android/`, `ios/`, `macos/`, `windows/`, `linux/`) | Dart, Kotlin, Swift |
 | `app/engine/` | the app engine bundle: `index.js`, `lib/`, `test/` | JavaScript (Bare) |
-| `app/native/` | the VPN mode network stack and its glue | C |
+| `app/native/` | the VPN mode network stack and its glue (`CMakeLists.txt` builds it for Android, `Package.swift` for iOS) | C |
 | `spec/` | shared truth for both implementations: `vectors/*.json`, `errors.json`, `ipc.md`, `gen/` (scripts that generate vectors from the JS reference libraries) | JSON, Markdown, JS |
 | `site/` | the static site: the key-link pages, the errors page, and `build.js`, which assembles `site/dist/` for publishing | HTML, Node |
 | `packaging/` | install script, Dockerfile, service units, compose examples | shell, YAML |
@@ -98,14 +98,16 @@ not test-driven.
 | NAT lab: LAN, direct and relay routes and a network switch, with a home server behind simulated NATs | `interop/natlab/run.sh` (needs Docker) |
 | Desktop app against a real Go host | `cd app && tool/run_app_e2e.sh` (macOS; shows the app's window for a moment) |
 | VPN mode on an Android emulator | `cd app && tool/run_vpn_e2e.sh` |
+| VPN mode's iOS extension, in the iPhone simulator | `cd app && tool/copy_engine_bundle.sh && flutter build ios --simulator --debug --config-only && cd ios && xcodebuild test -workspace Runner.xcworkspace -scheme PacketTunnelTests -destination 'platform=iOS Simulator,name=iPhone 17'`. The simulator cannot run the tunnel itself; that takes an iPhone |
 | Docs links and anchors | `node scripts/check-docs.js` |
 | Site build, tests and checks | `node site/build.js && node --test 'site/test/*.test.js' && node site/test/check.js` |
 
 A task's **Test command** line says which of these proves it.
 
-The GitHub Actions workflows in `.github/workflows/` run only when a person publishes a release on
-GitHub, not on pushes or pull requests. Nothing runs them for a task, so run the commands above
-yourself before the task is closed.
+The GitHub Actions workflows in `.github/workflows/` run when a person publishes a release on
+GitHub, not on pushes or pull requests. The ones that test (Go, Interop, Engine, App, Packaging and App release) can also
+be started by hand, on what is pushed: Actions, the workflow, Run workflow. Nothing runs them for a task, so run the
+commands above yourself before the task is closed.
 
 ## Rules every task follows
 

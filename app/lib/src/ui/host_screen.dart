@@ -141,10 +141,12 @@ class _HostScreenState extends State<HostScreen> {
                   onSubmit: (pin) => unawaited(_engine(() => widget.controller.submitPin(widget.hostId, pin))),
                 ),
               if (_engineDown) ...[const SizedBox(height: 8), const Text(_engineNotice)],
-              // iOS stops the app's network in the background, and VPN mode comes to iOS later (M5).
-              if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+              // iOS stops the app's network in the background. VPN mode runs outside the app.
+              if (defaultTargetPlatform == TargetPlatform.iOS && !widget.vpnMode) ...[
                 const SizedBox(height: 8),
-                const Text('The services work only while HoleBridge is open on the screen.'),
+                const Text(
+                  'The services work only while HoleBridge is open on the screen. VPN mode in Settings lifts this limit.',
+                ),
               ],
               const SizedBox(height: 16),
               for (final service in view.services)

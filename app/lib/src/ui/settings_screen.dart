@@ -1,4 +1,4 @@
-// The settings screen (docs/cli.md#the-app, Settings): the relay key (not in the first release), VPN mode (Android only), Share with my
+// The settings screen (docs/cli.md#the-app, Settings): the relay key (not in the first release), VPN mode (Android and iOS), Share with my
 // network for each host, and the Diagnostics row. Every engine request goes through AppController
 // (setRelayKey, setShared), so the controller stays the one owner of them.
 import 'dart:async';
@@ -43,7 +43,7 @@ bool _engineFailed(Object error) =>
 /// the field starts empty, and the screen says only whether a key is set. Saving an empty field removes the
 /// key. Share with my network: per host, off by default. Turning it on asks first, and a cancelled warning
 /// changes nothing. The change goes through AppController.setShared, and the switch is off while the call
-/// runs. VPN mode: the switch is shown on Android only and goes through [vpn]. Diagnostics opens through
+/// runs. VPN mode: the switch is shown on Android and iOS and goes through [vpn]. Diagnostics opens through
 /// [onOpenDiagnostics].
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -62,7 +62,7 @@ class SettingsScreen extends StatefulWidget {
   /// Gives the hosts, each host's Share with my network setting, and whether a relay key is stored.
   final HostStore store;
 
-  /// VPN mode, whose switch is shown on Android only.
+  /// VPN mode, whose switch is shown on Android and iOS.
   final VpnModeControl vpn;
 
   /// Opens the diagnostics screen.
@@ -355,7 +355,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   const SizedBox(height: 24),
                 ],
-                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                if (defaultTargetPlatform case TargetPlatform.android || TargetPlatform.iOS) ...[
                   Text('VPN mode', style: text.titleMedium),
                   SwitchListTile(
                     key: _vpnModeSwitch,

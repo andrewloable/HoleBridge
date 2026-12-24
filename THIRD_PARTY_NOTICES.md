@@ -226,14 +226,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-## Native code (Android VPN mode)
+## Native code (VPN mode)
 
-The network stack in app/native/netstack/ and the JNI glue in app/native/jni/ are compiled into
-libholebridge_tun.so for arm64-v8a, armeabi-v7a and x86_64 (app/native/CMakeLists.txt). Each row is
+The network stack in app/native/netstack/ and its glue in app/native/tun/ and app/native/jni/ are compiled into
+libholebridge_tun.so for arm64-v8a, armeabi-v7a and x86_64 (app/native/CMakeLists.txt), and into the packet tunnel
+extension of the iOS app (app/native/Package.swift, without app/native/jni/). Each row is
 one component at the commit recorded in app/native/netstack/VERSION, and each component's LICENSE
 file sits beside its sources in that tree (for yaml, LICENSE-libyaml holds libyaml's text and License
 holds the hev fork's). libyaml, the upstream of the yaml row, is MIT
-(https://github.com/yaml/libyaml). The Android app carries these LICENSE files: app/tool/collect_app_licenses.sh
+(https://github.com/yaml/libyaml). The app carries these LICENSE files: app/tool/collect_app_licenses.sh
 copies them into app/assets/licenses/. The host and relay archives do not contain this code.
 
 | Component | Version | License | Copyright |

@@ -1,6 +1,6 @@
 // Tests for VPN mode's local SOCKS5 front (lib/vpn-front.js). Rules: docs/architecture.md ("VPN mode (Android and
 // iOS)"), spec/ipc.md point 7, and RFC 1928 (SOCKS5), which the front speaks: no authentication, CONNECT and UDP
-// ASSOCIATE. The network stack (hev-socks5-tunnel, app/native/jni/holebridge_tun.c) is the real client. Here a
+// ASSOCIATE. The network stack (hev-socks5-tunnel, app/native/tun/holebridge_tun.c) is the real client. Here a
 // hand-written SOCKS5 client plays it, so the code under test is not used to check itself.
 //
 // Shapes the IMPL must meet (also stated in lib/vpn-front.js):
